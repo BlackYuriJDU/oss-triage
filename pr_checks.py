@@ -856,7 +856,10 @@ def render_queue(data):
     counts = " · ".join(f"{data['counts'][k]} {k.lower()}" for k in ORDER)
     print(f"{prefix}{data['repository']} | {data['scanned']}/{data['total']} open | {counts}")
     if data["truncated"]:
-        print("Limited scan. Groups cover only the PRs shown.")
+        omitted = data["total"] - data["scanned"]
+        pull_requests = "PR" if omitted == 1 else "PRs"
+        print(f"Limited scan. {omitted} {pull_requests} outside this scan. "
+              "Groups cover only the PRs shown.")
     if data["annotations_partial"]:
         print("Failure annotations incomplete. Check the individual jobs.")
     for group in data["shared_failures"]:
@@ -1349,11 +1352,16 @@ def render(data, show_all=False):
               f"{group['distinct']} distinct, {group['expected']} expected")
     for name in data["missing"]:
         print(f"  MISSING         {name}")
+    hid_passing_checks = False
     for job in data["jobs"]:
         if show_all or job["required"] or job["decision"] != "PASS":
             print(f"  {job['result']:<15} {job['name']}")
             if job["url"] and job["decision"] != "PASS":
                 print("  " + job["url"])
+        else:
+            hid_passing_checks = True
+    if hid_passing_checks:
+        print("  Use --all to show every passing check.")
 
 
 def main(argv=None):
