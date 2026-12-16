@@ -2,7 +2,7 @@
 
 **All 28 checks passed. Why can’t this PR merge?**
 
-[Try the browser demo](https://larryhu0217.github.io/LarryHu0217/oss-triage/) · [Run the CLI offline](#try-it-offline) · [Share a result](https://github.com/LarryHu0217/oss-triage/issues/1)
+[Try the browser demo](https://larryhu0217.github.io/LarryHu0217/oss-triage/) · [Run the CLI offline](#try-it-offline) · [Use it on your next PR](#use-it-again) · [Help improve it](#help-improve-it)
 
 [![Fictional demo queue. example/factories #81 has 28 passing checks and a merge conflict.](triage-queue.png)](https://larryhu0217.github.io/LarryHu0217/oss-triage/)
 
@@ -34,7 +34,7 @@ python3 -IB pr_checks.py --demo
 
 The demo exits **2** on purpose. Resolve the conflict first. Someone has already requested a review.
 
-If this helped you decide what to do next, [star oss-triage on GitHub](https://github.com/LarryHu0217/oss-triage) so you can find it again.
+Demo worked or got confusing? [Share one line of feedback](https://github.com/LarryHu0217/oss-triage/issues/1): **browser or CLI | next step you expected | what the tool showed**. A successful run is useful feedback too. No PR needed.
 
 ### Install the CLI in one line
 
@@ -45,6 +45,16 @@ python3 -IB install.py
 ```
 
 This writes a standalone `~/.local/bin/oss-triage` without downloading packages or replacing an existing command. Try `~/.local/bin/oss-triage --demo` from any folder. [Choose a different directory or use the older command](USAGE.md#run-anywhere).
+
+## Use it again
+
+For a one-off check, bookmark the [browser inspector](https://larryhu0217.github.io/LarryHu0217/oss-triage/) and paste a public PR link. If you check PRs regularly, [install the CLI](#install-the-cli-in-one-line) once, then run this from any folder:
+
+```sh
+~/.local/bin/oss-triage 'owner/repo#123'
+```
+
+Replace the example with your own PR link or shorthand. Live CLI checks use your existing GitHub CLI login. Checking the same repository on different days? [Save and compare two reports](#what-changed-since-the-last-check) so you can see what changed instead of rereading the queue.
 
 ## A real PR with green checks
 
@@ -148,6 +158,12 @@ A summary cannot authorize a merge. GitHub may enforce additional rules or test 
 ## What leaves your machine
 
 Live checks send read-only GraphQL queries to GitHub through `gh`. The CLI never posts comments, reruns jobs, pushes code or sends telemetry. Repository scans compare failure annotations in memory and omit the raw messages from output. Treat private PR titles, check names and links as sensitive.
+
+## Help improve it
+
+- **Tried it?** [Tell us what you did next](https://github.com/LarryHu0217/oss-triage/issues/1). One public example or a note about the demo is enough. Please leave out private links, logs, and credentials.
+- **Found a mismatch?** [Open a report](https://github.com/LarryHu0217/oss-triage/issues/new?template=incorrect-result.md) with what you expected and what the tool showed.
+- **Want to make a change?** [Pick a small open issue](https://github.com/LarryHu0217/oss-triage/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee) and [run the offline tests](CONTRIBUTING.md#your-first-pr). A docs fix is a good first PR.
 
 [Command reference](USAGE.md) · [Contributing and tests](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Agent integration](integrations/oss-triage-checks/SKILL.md)
 
