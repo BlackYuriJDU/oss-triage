@@ -129,7 +129,7 @@ class ChangeTests(unittest.TestCase):
         self.assertEqual(self.compare(b, a)[1]["changes"][0]["status"], "entered_scan")
         self.assertEqual(self.compare(b, b)[0], 2)
 
-    def test_unknown_thread_count_never_turns_into_zero(self):
+    def test_matrix_group_counts_match_actual_jobs(self):
         _, a = invoke("--demo")
         b = dict(a, unresolved_threads=None, unresolved_thread_ids=None,
                  outdated_thread_ids=None, actions=a["actions"] + ["VERIFY_THREADS"])
