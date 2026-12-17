@@ -1,7 +1,8 @@
 """Offline checks for the public entry points and the packaged command contract."""
 
 import json
-from io import BytesIO
+from contextlib import redirect_stdout
+from io import BytesIO, StringIO
 import os
 from pathlib import Path
 import subprocess
@@ -54,6 +55,28 @@ class ReleaseTests(unittest.TestCase):
         result = self.run_offline("--demo", expected=2).strip()
         self.assertEqual(len(result.splitlines()), 1)
         self.assertIn(result, (ROOT / "README.md").read_text(encoding="utf-8"))
+
+    def test_ci_demo_suggests_all_only_when_passing_checks_are_hidden(self):
+        passing_check = "test (3.9, 1.10, 2)"
+        default = self.run_offline("pr", "--demo", expected=2)
+        self.assertEqual(default.count("--all"), 1)
+        self.assertNotIn(passing_check, default)
+
+        for flags in (("--all",), ("--require", passing_check)):
+            with self.subTest(flags=flags):
+                output = self.run_offline("pr", "--demo", *flags, expected=2)
+                self.assertIn(passing_check, output)
+                self.assertNotIn("--all", output)
+
+    def test_ci_report_with_no_passing_checks_does_not_suggest_all(self):
+        url, head, _, _ = cli.demo_snapshot()[0]
+        source = (url, head, "FAILURE", [job("lint", "FAILURE")])
+        output = StringIO()
+        with patch.object(cli, "demo_snapshot", return_value=(source, None)), redirect_stdout(output):
+            self.assertEqual(cli.main(["pr", "--demo"]), 2)
+        self.assertIn("0 passed", output.getvalue())
+        self.assertIn("lint", output.getvalue())
+        self.assertNotIn("--all", output.getvalue())
 
     def test_offline_diff_matches_readme_and_both_launchers(self):
         summary = self.run_offline("diff", "--demo", expected=2).strip()
@@ -142,6 +165,57 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 build_release.write_once(target, b"different")
             self.assertEqual(target.read_bytes(), b"first")
+
+
+class ReleaseOutputTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        self.dist = root / "dist"
+        self.dist.mkdir()
+        self.archive = self.dist / (build_release.NAME + ".zip")
+        self.checksum = self.archive.with_suffix(".zip.sha256")
+        for name, value in (("ROOT", root), ("FILES", ())):
+            patcher = patch.object(build_release, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_conflict_in_either_output_leaves_the_other_absent(self):
+        for conflict in (self.archive, self.checksum):
+            with self.subTest(name=conflict.name):
+                conflict.write_bytes(b"existing")
+                with self.assertRaisesRegex(SystemExit, "Refusing to overwrite"):
+                    build_release.main()
+                self.assertEqual(list(self.dist.iterdir()), [conflict])
+                self.assertEqual(conflict.read_bytes(), b"existing")
+                conflict.unlink()
+
+    @unittest.skipUnless(os.name == "posix", "Requires symlinks")
+    def test_dangling_checksum_symlink_prevents_zip_creation(self):
+        self.checksum.symlink_to(self.dist / "missing")
+        with self.assertRaisesRegex(SystemExit, "Refusing to overwrite"):
+            build_release.main()
+        self.assertTrue(self.checksum.is_symlink())
+        self.assertEqual(list(self.dist.iterdir()), [self.checksum])
+
+    def test_checksum_directory_prevents_zip_creation(self):
+        self.checksum.mkdir()
+        with self.assertRaisesRegex(SystemExit, "Refusing to overwrite"):
+            build_release.main()
+        self.assertEqual(list(self.dist.iterdir()), [self.checksum])
+
+    def test_matching_outputs_can_be_reused_or_completed(self):
+        with patch("builtins.print"):
+            build_release.main()
+            expected = {path: path.read_bytes() for path in (self.archive, self.checksum)}
+            for missing in (None, self.checksum, self.archive):
+                with self.subTest(missing=missing):
+                    if missing is not None:
+                        missing.unlink()
+                    build_release.main()
+                    for path, content in expected.items():
+                        self.assertEqual(path.read_bytes(), content)
 
 
 if __name__ == "__main__":

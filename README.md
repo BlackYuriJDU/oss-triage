@@ -34,7 +34,7 @@ python3 -IB pr_checks.py --demo
 
 The demo exits **2** on purpose. Resolve the conflict first. Someone has already requested a review.
 
-Demo worked or got confusing? [Share one line of feedback](https://github.com/LarryHu0217/oss-triage/issues/1): **browser or CLI | next step you expected | what the tool showed**. A successful run is useful feedback too. No PR needed.
+If this helped you decide what to do next, [star oss-triage on GitHub](https://github.com/LarryHu0217/oss-triage) so you can find it again.
 
 ### Install the CLI in one line
 
@@ -161,9 +161,9 @@ Live checks send read-only GraphQL queries to GitHub through `gh`. The CLI never
 
 ## Help improve it
 
-- **Tried it?** [Tell us what you did next](https://github.com/LarryHu0217/oss-triage/issues/1). One public example or a note about the demo is enough. Please leave out private links, logs, and credentials.
+- **Tried it?** [Share one line of feedback](https://github.com/LarryHu0217/oss-triage/issues/1) about the view you used, what you expected, and what happened. Successful runs are useful too. Leave out private links, logs, and credentials.
 - **Found a mismatch?** [Open a report](https://github.com/LarryHu0217/oss-triage/issues/new?template=incorrect-result.md) with what you expected and what the tool showed.
-- **Want to make a change?** [Pick a small open issue](https://github.com/LarryHu0217/oss-triage/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee) and [run the offline tests](CONTRIBUTING.md#your-first-pr). A docs fix is a good first PR.
+- **Want to make a change?** Follow the [first PR guide](CONTRIBUTING.md#your-first-pr). Comment on the issue with your plan and wait for a maintainer to assign it to you or confirm in the thread before starting.
 
 [Command reference](USAGE.md) · [Contributing and tests](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Agent integration](integrations/oss-triage-checks/SKILL.md)
 

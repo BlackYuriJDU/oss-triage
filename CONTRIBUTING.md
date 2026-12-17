@@ -4,10 +4,11 @@ Start with a case where a contributor would make a different decision after seei
 
 ## Your first PR
 
-1. Pick a small [open issue](https://github.com/LarryHu0217/oss-triage/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee), check for an existing PR, and leave a quick comment if you want to work on it.
-2. Fork the repo, clone your fork, and create a branch. Try the offline demo first: `./oss-triage --demo`. It intentionally exits 2 because the sample PR has a merge conflict.
-3. Keep the change focused. Run the [offline tests](#run-the-tests), then open a PR against `main`. Link the issue and include your test command or a short before/after example. No live GitHub token is needed for tests.
-4. If GitHub Actions on a fork says it needs maintainer approval, the tests haven't run yet. You don't need to push another commit just to start them.
+1. Pick an [unassigned issue](https://github.com/LarryHu0217/oss-triage/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee). Check the comments and open PRs to see if someone is already working on it.
+2. If it's available, comment with your plan and one check you'll run. **Wait for a maintainer to assign the issue to you or confirm in the thread before starting.**
+3. Fork the repo, clone your fork, and create a branch. Try `./oss-triage --demo`. It intentionally exits 2 because the sample PR has a merge conflict.
+4. Keep the change focused. Run the [offline tests](#run-the-tests), then open a PR against `main`. Link the issue and include your test command or a short before/after example. No GitHub token is needed for tests.
+5. If GitHub Actions needs maintainer approval for your fork, the tests haven't run yet. You don't need to push another commit to start them.
 
 You can also [share feedback from the demo](https://github.com/LarryHu0217/oss-triage/issues/1) or confirm an existing report without opening a PR.
 
