@@ -9,7 +9,7 @@ Pass a GitHub pull request URL or a quoted `owner/repo#number` reference. The `b
 ./oss-triage-checks brief --demo
 ```
 
-The CLI returns its own JSON object. A PR summary includes `url`, `head`, `base`, `base_sha`, `target_sha`, `state`, `draft`, `mergeable`, `merge_state`, `review`, `review_requests`, `change_request_commits`, `unresolved_threads`, `unresolved_thread_ids`, `unresolved_thread_urls`, `outdated_thread_ids`, `ci`, `counts`, `skipped`, `neutral`, `rollup`, `first_failure`, `demo` and an ordered `actions` list. The first failure follows the sorted report, giving non-cancelled failures priority. Skip and neutral counts are subsets of `counts.UNKNOWN`. Avoid double-counting them.
+The CLI returns its own JSON object. A PR summary includes `url`, `head`, `base`, `base_sha`, `target_sha`, `state`, `draft`, `mergeable`, `merge_state`, `review`, `review_requests`, `change_request_commits`, `workflow_actions`, `unresolved_threads`, `unresolved_thread_ids`, `unresolved_thread_urls`, `outdated_thread_ids`, `ci`, `counts`, `skipped`, `neutral`, `rollup`, `first_failure`, `demo` and an ordered `actions` list. The first failure follows the sorted report, giving non-cancelled failures priority. Skip and neutral counts are subsets of `counts.UNKNOWN`. Avoid double-counting them.
 
 `base_sha` keeps the PR's `baseRefOid`. The current branch tip comes from `baseRef.target.oid` in `target_sha`. A missing base ref returns a null target. Use the live tip for a current branch comparison. Neither value alone establishes a merge base, commit count or conflict.
 
@@ -18,6 +18,7 @@ The CLI returns its own JSON object. A PR summary includes `url`, `head`, `base`
 | `RESOLVE_CONFLICT` | GitHub detected a conflict with the base branch. |
 | `CHECK_FAILURE` / `WAIT_CI` / `VERIFY_CI` | Inspect a failed, running or inconclusive check. |
 | `CHECK_WORKFLOW` | Ask a maintainer to inspect an action-required workflow on this head. GitHub reported zero jobs for that suite. |
+| `VERIFY_WORKFLOWS` | Checks are visible but workflow coverage is incomplete. Inspect the runs on GitHub. |
 | `DRAFT` | The PR is still a draft. |
 | `ADDRESS_CHANGES` | Check the requested changes against the current head. |
 | `GET_REVIEW` / `REVIEW_REQUESTED` | A review is required. The second value means a request is already outstanding. |
@@ -59,11 +60,15 @@ The summary and repository scan read up to ten latest reviews in the existing qu
 
 ### When no checks appear
 
-For an open PR with zero check contexts, the summary and repository scan inspect up to ten check suites on the head commit in the same GraphQL read. For each workflow, the highest visible pull request run number and attempt take precedence. A completed `pull_request` run with `ACTION_REQUIRED` and zero check runs adds a link. The CLI does not infer why GitHub requested action or whether anyone should approve a run.
+For each open PR, the summary and repository scan inspect up to ten check suites on the head commit in the same GraphQL read. For each workflow, the highest visible pull request run number and attempt take precedence. A completed `pull_request` run with `ACTION_REQUIRED` and zero check runs adds a link. The CLI does not infer why GitHub requested action or whether anyone should approve a run.
 
-GitHub can omit the direct PR association for a fork. The link is evidence about the commit. If several PRs share that commit, verify the target on GitHub. An explicit link to a different PR is excluded. A partial suite list or ambiguous association leaves workflow coverage unknown.
+For example, the docs check passed but the test workflow needs action before any jobs start. The summary shows `1/1 passed` and `CHECK_WORKFLOW` together and exits 2. The queue points to the run. The CI-only `pr` command still measures just the reported checks and rollup.
 
-The JSON field `workflow_actions` lists the matching runs as objects with `url` and `attempt`. Text shows the first link and the count of any others. An empty list means there is no recommendation, including when check contexts already exist. A null value means the evidence is incomplete. CI with no rollup stays `UNKNOWN` and the summary exits 2. In the queue, a run that needs attention takes priority over finishing a draft. Review feedback remains actionable alongside the run.
+When checks are visible, a run needs a direct match to this PR to trigger `CHECK_WORKFLOW`. A newer attempt without a PR link can still suppress an older alert. If no checks appear, the CLI also shows runs without a direct PR link because GitHub can omit that association for forks. Verify the target if several PRs share the commit. A run linked only to another PR is excluded.
+
+If the suite list is incomplete or the association is ambiguous, the CLI withholds the link. With visible checks, the summary reports `VERIFY_WORKFLOWS` and exits 2. The queue flags `workflows` in `partial`.
+
+The JSON field `workflow_actions` lists the matching runs as objects with `url` and `attempt`. Text shows the first link and the count of any others. An empty list means there is no recommendation. A null value means the evidence is incomplete. CI with no rollup stays `UNKNOWN` and the summary exits 2. In the queue, a run that needs attention takes priority over finishing a draft. Review feedback remains actionable alongside the run.
 
 After someone acts, use the CI-only command to verify the **current** head and the jobs expected by that project. For example, these two projects used different job names in the December 13, 2026 snapshot. Replace the example PR and SHA with the ones you want to check. Review the current matrix before reusing these requirements.
 
@@ -71,6 +76,36 @@ After someone acts, use the CI-only command to verify the **current** head and t
 ./oss-triage pr 'akhenry/openmct-yamcs#563' --sha 6e8268cafa194558a0de18c5f46415d48831b045 --expect-prefix 'build (' 1 --require lint
 ./oss-triage pr 'litestar-org/polyfactory#952' --sha 7c86f53ab07e4392ea10baeb600f1d9013641dea --expect-prefix 'test (3.9,' 3 --require test_success
 ```
+
+## Your pull requests across repositories
+
+Use `inbox` when you have open pull requests in several projects and want to decide which to revisit first.
+
+```sh
+./oss-triage inbox --demo
+./oss-triage inbox
+./oss-triage inbox --limit 20 --json
+```
+
+The demo is offline. Live mode reads the open PRs **authored by your current GitHub CLI account**, including accessible private repositories. It excludes requests for you to review someone else's code. Check `./oss-triage doctor` before sharing a screen.
+
+The inbox scans the 50 most recently updated PRs by default. Set `--limit` from 1 to 100. The limit applies before grouping, so older PRs may need attention too. Each PR appears once. Read the evidence under the suggested step for other signals, including review threads, failed jobs and workflows that need attention.
+
+| Group in JSON | Where to start |
+| --- | --- |
+| `author` | Resolve conflicts, check feedback, request a review or inspect base updates. |
+| `investigate` | Inspect failures or incomplete signals. Skipped jobs alone cannot establish a failure. |
+| `maintainer` | Check a workflow or repository merge rules. A suggestion does not establish who has permission. |
+| `waiting` | Follow checks in progress or a review already requested. |
+| `draft` | Finish drafts. A workflow needing attention can take priority over draft status. |
+
+For example, an open PR with passing checks and a conflict appears under **Your turn**. A different repository's PR with the same number and a pending review can appear under **Waiting for review or CI**.
+
+The CLI reads up to eight PRs per page and rechecks the account, ordered PR identities, update times, heads and bases before reporting. A change invalidates the scan. These checks cannot freeze CI or reviews. The per-PR coverage limits below apply. The inbox skips annotations and cross-project failure grouping. Use `repo` for shared failures in one project.
+
+JSON includes `viewer`, `demo`, `total`, `scanned`, `truncated` and `groups`. Each group is an array in scan order. Entries include the repository, PR URL, full head, summary signals, title, linked issues, partial coverage and suggested next actor and step. Keep private results local. Use `repo` or `brief` for saved reports you want to compare with `diff`.
+
+Exit 2 means an action, incomplete coverage or a limited scan. Exit 1 means no usable report. Exit 0 means no action was detected in a complete scan, including an empty inbox. Always confirm merge requirements on GitHub.
 
 ## Repository scan
 
@@ -82,7 +117,7 @@ After someone acts, use the CI-only command to verify the **current** head and t
 Use `OWNER/REPO` or `--demo`. The scan walks the newest open PRs by creation time, eight per page. `--limit` accepts 1–100 and defaults to 50. The result has `repository`, `demo`, `total`, `scanned`, `truncated`, `annotations_partial`, CI `counts` by PR, `items`, `shared_issues` and `shared_failures`. A truncated scan covers only the reported prefix. A second read checks the open total, ordered numbers, heads, base revisions and live targets. A changed queue yields an error without items. CI and reviews can still change during a scan.
 
 - Each item includes the PR summary plus `number`, `title`, `issues`, `failures`, `partial`, `next_actor` and `next_step`. The suggested actor is the author, reviewer, maintainer, an investigator or CI. No role is assigned. A conflict, draft or open review thread can take priority over a shared failure. See `actions` for all detected signals.
-- Each PR covers up to 100 checks, 100 review threads and ten closing issue references. Look for `checks`, `threads`, `issues`, `reviews` or `workflows` in `partial`. The `reviews` flag marks incomplete change request evidence. The `workflows` flag marks incomplete workflow evidence for an empty check panel. A partial set of successful checks never returns PASS. Use the single PR command to page through up to 1,000 checks.
+- Each PR covers up to 100 checks, 100 review threads and ten closing issue references. Look for `checks`, `threads`, `issues`, `reviews` or `workflows` in `partial`. The `reviews` flag marks incomplete change request evidence. The `workflows` flag marks incomplete workflow evidence. A partial set of successful checks never returns PASS. Use the single PR command to page through up to 1,000 checks.
 - `shared_issues` groups distinct PRs that GitHub links to the same issue for closure. A mention in prose can be missed. Compare implementations before treating them as duplicates.
 - `failures` lists CheckRuns with the FAILURE conclusion. Counts also include cancelled jobs, timeouts and classic statuses. For grouping, the CLI compares up to three annotations on each of the first 100 distinct failed runs in batches of 20. Missing run nodes or results beyond those limits set `annotations_partial`. Exact matching failure messages after trimming yield a group with a safe `label`, PR numbers and one job example per PR. Plain process exit codes are ignored. Confirm the cause using the linked jobs. An empty group list does not rule out shared causes.
 
@@ -90,11 +125,44 @@ For example, the demo includes `{"url":"https://github.com/example/widgets/issue
 
 Exit 2 indicates an action or partial coverage. Exit 0 includes an empty queue. Exit 1 indicates invalid input, a failed read or inconsistent data. For example, `./oss-triage repo owner --json` returns `{"error":"INVALID_REPO","message":"Use OWNER/REPO."}` without a live call.
 
+## Review Delta
+
+Use `./oss-triage review-delta before.json after.json` with two saved `brief --json` snapshots of the same PR, in that order. Choose the snapshot you saved at review time first. The command reads local data only. It accepts `-` for one input and `--json` for a structured report.
+
+Try this fictional example without GitHub access.
+
+```sh
+./oss-triage review-delta --demo
+```
+
+Expected output (exit 2)
+
+```text
+[DEMO] Review Delta · https://github.com/example/widgets/pull/7
+Baseline     1111111111111111111111111111111111111111
+Current      3333333333333333333333333333333333333333
+Base         main @2222222 (tip 2222222)
+Scope        Snapshot lists the baseline as the sole parent
+Earlier CI   PASS · 4/4 passed
+Current CI   PASS · 4/4 passed
+Review       APPROVED at capture
+             Approval commit unknown
+Next         Review the new commit in the comparison below.
+https://github.com/example/widgets/compare/1111111111111111111111111111111111111111...3333333333333333333333333333333333333333
+```
+
+- The first head is your chosen baseline. The report cannot establish when you reviewed it. GitHub's observed decision and each head's CI results are separate. A saved approval has no commit ID in a brief. Only explicit `change_request_commits` identify commits with change requests.
+- The report shows changes in merge status and open review threads, including replacements that leave the count unchanged. When a workflow stops asking for action, its outcome is still unconfirmed. A failing GitHub rollup can coexist with passing visible jobs.
+- In JSON, `changed_fields` names the changed summary fields. `threads` and `thread_status` use the saved diff’s counts and omit raw thread IDs. A null `base_changed` means the target tip could not be compared.
+- Ordinary briefs contain no ancestry. When the head changes, expect a link to the PR and a recommendation to review the full change. A different SHA alone cannot distinguish a new commit from rewritten history.
+- The demo has extra evidence. An offline producer that already knows the current commit's parents may include `"head_commit": {"oid": "<current full SHA>", "parents": ["<baseline full SHA>"]}` in the second brief. Only an exact match with one parent, unchanged base and complete signals gives a comparison link. The CLI trusts the supplied metadata and never looks up commits, computes file changes or checks link availability.
+- Exit 0 means no tracked change or coverage limit, 2 means changed or limited, and 1 means invalid or incompatible reports. No exit code certifies merge readiness.
+
 ## Compare two reports
 
 For PR summaries and repository scans, `diff` compares cancellation counts when both inputs contain `cancelled`. It omits job links. Older reports still compare on their shared fields and can miss a failure changing to a cancellation.
 
-For empty check panels, `diff` compares `workflow_actions` as pairs of run ID and attempt number. Missing coverage, including older summaries without this evidence, limits the comparison. A disappearing link alone cannot confirm a successful run.
+For PR summaries and queues, `diff` compares `workflow_actions` as pairs of run ID and attempt number. Missing coverage, including older summaries without this evidence, limits the comparison. Older reports can contain an empty list whenever checks were visible, so a newly reported link can reflect better detection. A disappearing link alone cannot confirm a successful run.
 
 Use `diff BEFORE AFTER` to compare saved CLI JSON. The first report is the baseline. The command never calls GitHub or writes a file. The shell redirection in this example creates the files. Choose unused names in a private directory. Saving a report can return 2 with useful JSON when a PR needs attention.
 

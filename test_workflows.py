@@ -119,6 +119,82 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn("checkSuites(first: 10)", query)
             self.assertNotIn("mutation", query)
 
+    def test_passing_checks_cannot_hide_a_workflow_linked_to_this_pr(self):
+        linked = {"totalCount": 1, "nodes": [{"url": URL}]}
+        gate = suite(matchingPullRequests=linked)
+        check = dict(job("docs"), detailsUrl=None)
+        data = response(check)
+        attach(data["repository"]["pullRequest"], gate)
+        with patch.object(cli, "graphql", return_value=data):
+            code, report = invoke(REF)
+            self.assertEqual(invoke("pr", REF)[0], 0)
+        self.assertEqual(code, 2)
+        self.assertEqual(report["ci"], "PASS")
+        self.assertEqual(report["actions"], ["CHECK_WORKFLOW"])
+        self.assertIn(RUN, cli.brief_line(report))
+        self.assertIn("1/1 passed", cli.brief_line(report))
+
+        pr = attach(pull(7, check), gate)
+        with patch.object(cli, "graphql", return_value=queue(pr)):
+            code, scan = invoke("repo", "example/widgets")
+        self.assertEqual(code, 2)
+        item, = scan["items"]
+        self.assertEqual(item["next_actor"], "maintainer")
+        self.assertEqual(item["workflow_actions"], [{"url": RUN, "attempt": 1}])
+        self.assertFalse(cli.report_diff(scan, scan)["limited"])
+
+        gate["workflowRun"]["runAttempt"] = 2
+        gate.update(conclusion="SUCCESS", checkRuns={"totalCount": 1})
+        with patch.object(cli, "graphql", return_value=data):
+            code, clear = invoke(REF)
+        self.assertEqual(code, 0)
+        delta = cli.report_diff(report, clear)["changes"][0]["fields"]
+        self.assertEqual(delta["workflow_actions"], {"before": [[23, 1]], "after": []})
+
+    def test_active_checks_require_an_unambiguous_current_run(self):
+        linked = {"totalCount": 1, "nodes": [{"url": URL}]}
+        other = {"totalCount": 1, "nodes": [{"url": URL[:-1] + "8"}]}
+        gate = suite(matchingPullRequests=linked)
+        for runs in [(suite(),), (suite(matchingPullRequests=other),),
+                     (gate, suite(attempt=2, conclusion="SUCCESS")),
+                     (gate, suite(24, number=3, matchingPullRequests=linked, conclusion="SUCCESS"))]:
+            with self.subTest(runs=runs):
+                data = response(job())
+                attach(data["repository"]["pullRequest"], *runs)
+                with patch.object(cli, "graphql", return_value=data):
+                    code, report = invoke(REF)
+                self.assertEqual(code, 0)
+                self.assertEqual(report["workflow_actions"], [])
+
+        pr = attach(pull(7, job()), gate, *(suite(i + 1, i + 3) for i in range(9)), total=11)
+        with patch.object(cli, "graphql", return_value=queue(pr)):
+            code, scan = invoke("repo", "example/widgets")
+        self.assertEqual(code, 2)
+        item, = scan["items"]
+        self.assertEqual(item["partial"], ["workflows"])
+        self.assertEqual(item["actions"], ["VERIFY_WORKFLOWS"])
+        self.assertIn("remaining workflows", cli.brief_line(item))
+        self.assertIsNone(item["workflow_actions"])
+        self.assertNotIn("CHECK_WORKFLOW", item["actions"])
+        self.assertTrue(cli.report_diff(scan, scan)["limited"])
+
+    def test_mixed_panel_keeps_other_ci_signals_and_rejects_unsafe_links(self):
+        gate = suite(matchingPullRequests={"totalCount": 1, "nodes": [{"url": URL}]})
+        for result, action in [("SKIPPED", "VERIFY_CI"), ("FAILURE", "CHECK_FAILURE")]:
+            data = response(job(result=result))
+            attach(data["repository"]["pullRequest"], gate)
+            with patch.object(cli, "graphql", return_value=data):
+                code, report = invoke(REF)
+            self.assertEqual(code, 2)
+            self.assertEqual(report["actions"], ["CHECK_WORKFLOW", action])
+            with self.assertRaises(cli.Problem):
+                cli.report_diff(report, dict(report, actions=[action]))
+        gate["workflowRun"]["url"] = RUN + "?secret"
+        with patch.object(cli, "graphql", return_value=data):
+            code, error = invoke(REF)
+        self.assertEqual(code, 1)
+        self.assertNotIn("secret", str(error))
+
     def test_incomplete_suite_page_cannot_promote_a_stale_run(self):
         report = self.brief(*(suite(i + 1, i + 1) for i in range(10)), total=11)
         self.assertIsNone(report["workflow_actions"])

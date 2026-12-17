@@ -13,6 +13,8 @@ REF = "example/widgets#7"
 
 def response(*nodes, meta=None, **kwargs):
     result = page(*nodes, **kwargs)
+    commit = result["repository"]["pullRequest"]["commits"]["nodes"][0]["commit"]
+    commit["checkSuites"] = dict(totalCount=0, nodes=[])
     fields = dict(baseRefName="main", baseRefOid="b" * 40, baseRef={"target": {"oid": "b" * 40}},
                   state="OPEN", isDraft=False,
                   mergeable="MERGEABLE", reviewDecision="APPROVED", mergeStateStatus="CLEAN",
