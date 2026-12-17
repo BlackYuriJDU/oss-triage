@@ -65,3 +65,16 @@ class LocalInstallTests(unittest.TestCase):
         self.assertEqual(self.invoke(target, "--version").stdout.strip(),
                          "oss-triage-checks " + pr_checks.VERSION)
         self.assertFalse(self.target.exists())
+
+    def test_empty_bin_dir(self):
+        for args in (("--bin-dir", ""), ("--bin-dir=",)):
+            with self.subTest(args=args):
+                result = self.install(*args, expected=2)
+                self.assertIn("--bin-dir", result.stderr)
+                self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_explicit_current_dir_bin_dir(self):
+        self.install("--bin-dir", ".")
+        target = self.home / "oss-triage"
+        self.assertEqual(self.invoke(target, "--version").stdout.strip(),
+                         "oss-triage " + pr_checks.VERSION)
