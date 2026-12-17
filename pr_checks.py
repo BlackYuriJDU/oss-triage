@@ -229,8 +229,9 @@ def workflow_actions(pr):
     """Find workflow evidence on this commit. Fork runs can lack a direct PR link."""
     commit = pr["commits"]["nodes"][0]["commit"]
     rollup = commit["statusCheckRollup"]
-    if pr["state"] != "OPEN" or (rollup and rollup["contexts"]["totalCount"]):
+    if pr["state"] != "OPEN":
         return []
+    has_checks = rollup is not None and rollup["contexts"]["totalCount"] > 0
     suites = commit.get("checkSuites")
     if suites is None:
         return None
@@ -261,6 +262,11 @@ def workflow_actions(pr):
             latest[workflow] = (rank, suite)
     actions = []
     for (_, attempt), suite in latest.values():
+        # Other checks can be green while this workflow has no jobs. In a
+        # mixed panel require a direct PR match, but rank unlinked attempts
+        # first so a newer rerun can still suppress a stale recommendation.
+        if has_checks and not suite["matchingPullRequests"]["totalCount"]:
+            continue
         jobs = suite["checkRuns"]["totalCount"]
         validate(natural(jobs))
         if (suite["status"] == "COMPLETED" and suite["conclusion"] == "ACTION_REQUIRED"
@@ -340,13 +346,15 @@ def brief_report(ci, context):
             actions.append("VERIFY_BASE")
         if context.get("workflow_actions"):
             actions.append("CHECK_WORKFLOW")
+        elif ci["jobs"] and context.get("workflow_actions", []) is None:
+            actions.append("VERIFY_WORKFLOWS")
         if ci["decision"] in ("WAIT", "FAIL"):
             actions.append("WAIT_CI" if ci["decision"] == "WAIT" else "CHECK_FAILURE")
         # An explicit change request gives the author something to check even if CI is silent.
         review = context["review"]
         if review == "CHANGES_REQUESTED":
             actions.append("ADDRESS_CHANGES")
-        if ci["decision"] == "UNKNOWN" and not context.get("workflow_actions"):
+        if ci["decision"] == "UNKNOWN" and (ci["jobs"] or not context.get("workflow_actions")):
             actions.append("VERIFY_CI")
         if context["draft"]:
             actions.append("DRAFT")
@@ -467,6 +475,7 @@ def brief_line(data):
         "CHECK_FAILURE": job_label(data),
         "WAIT_CI": "Wait for CI",
         "VERIFY_CI": "Verify incomplete checks",
+        "VERIFY_WORKFLOWS": "Check remaining workflows on GitHub",
         "CHECK_WORKFLOW": "Maintainer to inspect workflow · " + workflow_label(data),
         "DRAFT": "Draft PR",
         "GET_REVIEW": "Get a review",
@@ -491,7 +500,7 @@ def brief_line(data):
     failures = failure_counts(data)
     if failures:
         jobs += ", " + failures
-    if data.get("workflow_actions", []) is None:
+    if not total and data.get("workflow_actions", []) is None:
         jobs += ", incomplete workflow evidence"
     for kind in ("skipped", "neutral"):
         if data[kind]:
@@ -1014,11 +1023,11 @@ def summary_signals(item, limits):
         fields["change_request_commits"] = commits
     runs = item.get("workflow_actions")
     if runs is None:
-        if item["state"] == "OPEN" and not sum(item["counts"].values()):
+        if item["state"] == "OPEN" and ("workflow_actions" in item or not sum(item["counts"].values())):
             limits.add("workflow evidence unavailable")
     else:
         validate(isinstance(runs, list) and len(runs) <= 10)
-        validate(not runs or (item["state"] == "OPEN" and not sum(item["counts"].values())))
+        validate(not runs or (item["state"] == "OPEN" and "CHECK_WORKFLOW" in item["actions"]))
         pairs = {}
         for run in runs:
             match = run_url(item["url"], run["url"])
