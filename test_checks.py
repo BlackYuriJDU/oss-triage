@@ -187,6 +187,38 @@ class InterfaceTests(unittest.TestCase):
                     self.assertEqual(code, 1)
                     self.assertNotIn("secret", json.dumps(r))
 
+    def test_pr_conversation_link_with_comment_anchor_resolves_the_pr(self):
+        plain = cli.resolve(URL)
+        for target in (URL + "#issuecomment-42", URL + "#issuecomment-1234567890123"):
+            with self.subTest(target=target):
+                self.assertEqual(cli.resolve(target), plain)
+                self.assertEqual(cli.resolve(target), dict(owner="example", repo="widgets", number=7))
+        with patch.object(cli, "graphql", side_effect=AssertionError):
+            code, r = invoke("query", URL + "#issuecomment-42")
+            self.assertEqual((code, r["variables"]), (0, invoke("query", URL)[1]["variables"]))
+        answer = Mock(returncode=0, stdout=json.dumps({"data": page(job())}))
+        with patch.object(cli.subprocess, "run", return_value=answer) as run:
+            self.assertEqual(invoke("pr", URL + "#issuecomment-42")[0], 0)
+        cmd = " ".join(run.call_args.args[0])
+        self.assertIn("number=7", cmd)
+        self.assertNotIn("issuecomment", cmd)
+        self.assertNotIn("42", cmd)
+
+    def test_other_fragments_hosts_and_queries_stay_invalid(self):
+        for target in [URL + "#issuecomment-", URL + "#issuecomment-4x", URL + "#issuecomment--42",
+                       URL + "#issuecomment-042", URL + "#discussion_r1", URL + "#pullrequestreview-9",
+                       URL + "#", URL + "#42", URL + "#issuecomment-42#issuecomment-43",
+                       URL + "/#issuecomment-42", URL + "/files#issuecomment-42",
+                       URL + "?tab=x#issuecomment-42", URL + "#issuecomment-42?x=1",
+                       URL.replace("github.com", "github.com.evil") + "#issuecomment-42",
+                       URL.replace("https://", "http://") + "#issuecomment-42",
+                       "https://github.com/example/widgets/issues/7#issuecomment-42",
+                       "example/widgets#7#issuecomment-42"]:
+            with self.subTest(target=target):
+                with self.assertRaises(cli.Problem) as err:
+                    cli.resolve(target)
+                self.assertEqual(err.exception.report["error"], "INVALID_PR")
+
     def test_requests_have_fixed_host_and_graphql_variables(self):
         answer = Mock(returncode=0, stdout=json.dumps({"data": page(job())}))
         with patch.object(cli.subprocess, "run", return_value=answer) as run:

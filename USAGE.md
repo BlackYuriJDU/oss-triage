@@ -2,7 +2,7 @@
 
 ## PR summary
 
-Pass a GitHub pull request URL or a quoted `owner/repo#number` reference. The `brief` subcommand is optional.
+Pass a GitHub pull request URL or a quoted `owner/repo#number` reference. The `brief` subcommand is optional. A copied conversation link that ends in a comment anchor, such as `https://github.com/owner/repo/pull/7#issuecomment-42`, reads PR 7. The anchor is dropped and never sent to GitHub.
 
 ```sh
 ./oss-triage-checks 'litestar-org/polyfactory#945' --json

@@ -133,8 +133,11 @@ def printable(value):
 
 
 def resolve(target):
+    # A copied conversation link may end in #issuecomment-<id>. The fragment
+    # names a comment, never the PR, so it is matched here and then dropped.
     match = (re.fullmatch(r"https://github\.com/" + REPO + "/pull/" + NUMBER
-                          + r"(?:/(?:checks|files|commits))?/?", target)
+                          + r"(?:(?:/(?:checks|files|commits))?/?|#issuecomment-[1-9][0-9]{0,19})",
+                          target)
              or re.fullmatch(REPO + "#" + NUMBER, target))
     if not match or match[1].split("/")[1] in (".", "..") or int(match[2]) > 2147483647:
         raise Problem("INVALID_PR", "Use a github.com pull request URL or OWNER/REPO#NUMBER.")
