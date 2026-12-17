@@ -5,9 +5,17 @@ from pathlib import Path
 import tempfile
 
 
+def bin_dir(value):
+    # Path("") is ".", so reject empty before conversion: an unset
+    # variable must not silently mean "install in the current directory".
+    if not value:
+        raise argparse.ArgumentTypeError("--bin-dir must not be empty")
+    return Path(value)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bin-dir", type=Path, default=Path.home() / ".local" / "bin",
+    parser.add_argument("--bin-dir", type=bin_dir, default=Path.home() / ".local" / "bin",
                         help="destination directory (default ~/.local/bin)")
     parser.add_argument("--legacy-name", action="store_true",
                         help="install as oss-triage-checks for the Makefile target")
