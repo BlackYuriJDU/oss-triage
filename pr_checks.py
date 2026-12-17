@@ -70,7 +70,7 @@ QUEUE_QUERY = """query OpenPRs($owner: String!, $repo: String!, $size: Int!, $cu
   }
 }"""
 PINS_QUERY = QUEUE_QUERY.replace("FIELDS", BASE_FIELDS)
-QUEUE_QUERY = QUEUE_QUERY.replace("FIELDS", BRIEF_FIELDS + """
+QUEUE_FIELDS = BRIEF_FIELDS + """
     title
     closingIssuesReferences(first: 10) { totalCount nodes { url } }
     commits(last: 1) { nodes { commit { oid """ + SUITE_FIELDS + """ statusCheckRollup {
@@ -83,7 +83,20 @@ QUEUE_QUERY = QUEUE_QUERY.replace("FIELDS", BRIEF_FIELDS + """
         }
       }
     } } } }
-""")
+"""
+QUEUE_QUERY = QUEUE_QUERY.replace("FIELDS", QUEUE_FIELDS)
+INBOX_QUERY = """query MyPRs($size: Int!, $cursor: String) {
+  viewer {
+    login
+    pullRequests(states: OPEN, first: $size, after: $cursor,
+                 orderBy: {field: UPDATED_AT, direction: DESC}) {
+      totalCount pageInfo { hasNextPage endCursor }
+      nodes { repository { nameWithOwner } author { login } number url updatedAt FIELDS }
+    }
+  }
+}"""
+INBOX_PINS = INBOX_QUERY.replace("FIELDS", BASE_FIELDS)
+INBOX_QUERY = INBOX_QUERY.replace("FIELDS", QUEUE_FIELDS)
 ANNOTATIONS_QUERY = """query Failures($ids: [ID!]!) {
   nodes(ids: $ids) { ... on CheckRun {
     id annotations(first: 3) { totalCount nodes { annotationLevel message } }
@@ -636,29 +649,42 @@ def report(snapshot_data, required, demo, expectations):
                 counts={k: counts[k] for k in ORDER}, missing=missing, groups=groups, jobs=jobs)
 
 
-def repo_pages(repo, limit, query):
-    """A bounded prefix in creation order. Refuse gaps, duplicates or a changing count."""
-    owner, name = repo.split("/")
+def queue_pages(repo, limit, query):
+    """Read a bounded prefix for a repository or the signed-in author's inbox."""
+    if repo:
+        owner, name = repo.split("/")
     rows, cursors = {}, set()
-    total, cursor = None, None
+    total, viewer, cursor = None, None, None
     while len(rows) < limit:
         size = min(QUEUE_PAGE, limit - len(rows))
-        params = dict(owner=owner, repo=name, size=size)
+        params = dict(owner=owner, repo=name, size=size) if repo else dict(size=size)
         if cursor:
             params["cursor"] = cursor
-        result = graphql(query, params)["repository"]
-        validate(result["nameWithOwner"].lower() == repo.lower())
+        data = graphql(query, params)
+        if repo:
+            result = data["repository"]
+            validate(result["nameWithOwner"].lower() == repo.lower())
+        else:
+            result = data["viewer"]
+            login = result["login"]
+            validate(printable(login) and (viewer is None or login == viewer))
+            viewer = login
         page = result["pullRequests"]
         if total is None:
             total = page["totalCount"]
-        validate(type(page["totalCount"]) is int and page["totalCount"] == total)
-        validate(len(page["nodes"]) == min(size, total - len(rows)))
+        validate(natural(page["totalCount"]) and page["totalCount"] == total)
+        validate(isinstance(page["nodes"], list) and len(page["nodes"]) == min(size, total - len(rows)))
         for pr in page["nodes"]:
             n = pr["number"]
-            validate(type(n) is int and n > 0 and n not in rows)
-            validate(pr["url"].lower() == f"https://github.com/{repo}/pull/{n}".lower())
+            project = repo or pr["repository"]["nameWithOwner"]
+            if not repo:
+                validate(pr["author"]["login"] == viewer and printable(pr["updatedAt"]))
+                validate(re.fullmatch(REPO, project) and project.split("/")[1] not in (".", ".."))
+            key = (project.lower(), n)
+            validate(type(n) is int and n > 0 and key not in rows)
+            validate(pr["url"].lower() == f"https://github.com/{project}/pull/{n}".lower())
             validate(re.fullmatch("[0-9a-f]{40}", pr["headRefOid"]))
-            rows[n] = pr
+            rows[key] = pr
         info = page["pageInfo"]
         validate(info["hasNextPage"] is (len(rows) < total))
         if not info["hasNextPage"]:
@@ -666,16 +692,18 @@ def repo_pages(repo, limit, query):
         cursor = info["endCursor"]
         validate(printable(cursor) and cursor not in cursors)
         cursors.add(cursor)
-    return total, list(rows.values())
+    return viewer, total, list(rows.values())
 
 
 def queue_pins(prs):
     targets, pins = {}, []
     for pr in prs:
         base = base_info(pr)
-        target = targets.setdefault(base["base"], base["target_sha"])
+        project = pr["url"].rsplit("/pull/", 1)[0].lower()
+        key = (project, base["base"])
+        target = targets.setdefault(key, base["target_sha"])
         validate(target == base["target_sha"])
-        pins.append((pr["number"], pr["headRefOid"], base))
+        pins.append((pr["url"], pr["headRefOid"], base, pr.get("updatedAt")))
     return pins
 
 
@@ -820,12 +848,12 @@ def group_queue(repo, total, items, messages, partial, demo=False):
 
 
 def repo_report(repo, limit):
-    total, prs = repo_pages(repo, limit, QUEUE_QUERY)
+    _, total, prs = queue_pages(repo, limit, QUEUE_QUERY)
     pins = queue_pins(prs)
     items = [queue_item(pr) for pr in prs]
     ids = list(dict.fromkeys(job["id"] for item in items for job in item["failures"]))
     messages, partial = failure_signatures(ids)
-    final_total, current = repo_pages(repo, limit, PINS_QUERY)
+    _, final_total, current = queue_pages(repo, limit, PINS_QUERY)
     if final_total != total or pins != queue_pins(current):
         raise Problem("QUEUE_MOVED", "Open PRs, heads or targets changed. Run a fresh scan.")
     return group_queue(repo, total, items, messages, partial)
@@ -857,6 +885,91 @@ def demo_queue(limit):
     return group_queue("example/widgets", len(items), items[:limit], messages, False, demo=True)
 
 
+INBOX_GROUPS = {
+    "author": "Your turn",
+    "investigate": "Investigate",
+    "maintainer": "Maintainer check",
+    "waiting": "Waiting for review or CI",
+    "draft": "Drafts",
+}
+
+
+def inbox_group(item):
+    actor = item["next_actor"]
+    if actor == "author":
+        return "draft" if item["draft"] else "author"
+    if actor == "maintainer" and "CHECK_WORKFLOW" in item["actions"]:
+        return "maintainer"
+    if actor == "investigator" or item["partial"] or any(a.startswith("VERIFY_") for a in item["actions"]):
+        return "investigate"
+    if actor in ("reviewer", "ci"):
+        return "waiting"
+    return "maintainer"
+
+
+def inbox_report(limit, demo=False):
+    if demo:
+        sample = demo_queue(4)
+        viewer, total, items = "example", sample["total"], sample["items"][:limit]
+        for item in items:
+            if item["number"] in (10, 9):
+                item["url"] = item["url"].replace("example/widgets", "example/tools")
+                item["issues"] = []
+                # The repository demo grouped failures using annotations.
+                # The inbox never reads or compares them across projects.
+                item["next_actor"], item["next_step"] = next_step(item)
+    else:
+        viewer, total, prs = queue_pages(None, limit, INBOX_QUERY)
+        pins = queue_pins(prs)
+        items = [queue_item(pr) for pr in prs]
+        login, count, current = queue_pages(None, limit, INBOX_PINS)
+        if login != viewer or total != count or pins != queue_pins(current):
+            raise Problem("QUEUE_MOVED", "Account or open PRs changed. Run a fresh scan.")
+    groups = {name: [] for name in INBOX_GROUPS}
+    for item in items:
+        ref = resolve(item["url"])
+        item["repository"] = f"{ref['owner']}/{ref['repo']}"
+        item.pop("failures")  # Per-job data is only needed for repo annotation grouping.
+        groups[inbox_group(item)].append(item)
+    return dict(viewer=viewer, demo=demo, total=total, scanned=len(items),
+                truncated=len(items) < total, groups=groups)
+
+
+def render_inbox(data):
+    prefix = "[DEMO] " if data["demo"] else ""
+    print(f"{prefix}@{data['viewer']} | {data['scanned']}/{data['total']} open PRs")
+    if data["truncated"]:
+        print(f"Limited scan. {data['total'] - data['scanned']} open PRs outside this scan.")
+    for key, label in INBOX_GROUPS.items():
+        group = data["groups"][key]
+        if not group:
+            continue
+        print(f"\n{label} ({len(group)})")
+        for item in group:
+            print(f"  {item['repository']}#{item['number']} @{item['head'][:7]} · {item['title'][:80]}")
+            gaps = " · partial " + ", ".join(item["partial"]) if item["partial"] else ""
+            ci = item["ci"]
+            if ci == "UNKNOWN":
+                if not sum(item["counts"].values()):
+                    ci += " (no checks)"
+                elif item["skipped"] or item["neutral"]:
+                    ci += f" ({item['skipped']} skipped, {item['neutral']} neutral)"
+            print(f"    {item['next_step']} · CI {ci} · {item['merge_state']}{gaps}")
+            print(f"    {item['url']}")
+            render_evidence(item, "    ")
+
+
+def render_evidence(item, indent):
+    if item["first_failure"]:
+        print(indent + job_label(item))
+    if "ADDRESS_CHANGES" in item["actions"]:
+        print(indent + change_request_label(item))
+    if item["unresolved_threads"]:
+        print(indent + thread_label(item))
+    if item.get("workflow_actions"):
+        print(indent + workflow_label(item))
+
+
 def render_queue(data):
     def numbers(group):
         return " ".join(f"#{n}" for n in group["prs"])
@@ -885,14 +998,7 @@ def render_queue(data):
         detail = f" · {failures}" if failures else ""
         print(f"  CI {item['ci']}{detail} · {item['merge_state']} | {item['next_actor']} · "
               f"{item['next_step']}{base_label(item)}{gaps}")
-        if item["first_failure"]:
-            print("  " + job_label(item))
-        if "ADDRESS_CHANGES" in item["actions"]:
-            print("  " + change_request_label(item))
-        if item["unresolved_threads"]:
-            print("  " + thread_label(item))
-        if item.get("workflow_actions"):
-            print("  " + workflow_label(item))
+        render_evidence(item, "  ")
 
 
 # Diff two saved reports locally. Restrict output to the fields below, never copy
@@ -1275,6 +1381,8 @@ def parse(argv):
                                    help=description, description=description)
 
     command("doctor", "Check the runtime and gh login, or try --demo offline.")
+    inbox = command("inbox", "Triage your open PRs across repositories, grouped by next step.")
+    inbox.add_argument("--limit", type=int, default=50, help="recently updated PRs, 1–100 (default 50)")
     repo = command("repo", "Group open PRs by shared issues and CI failures, with next steps.")
     repo.add_argument("target", nargs="?", help="OWNER/REPO. Omit for --demo.")
     repo.add_argument("--limit", type=int, default=50, help="newest open PRs, 1–100 (default 50)")
@@ -1296,10 +1404,12 @@ def parse(argv):
                     help="require exactly COUNT checks with distinct names starting with PREFIX")
     pr.add_argument("--all", action="store_true", help="also print every successful check")
     first = next((a for a in argv if a not in ("--json", "--demo")), None)
-    if first not in ("pr", "repo", "diff", "doctor", "brief", "query", "--help", "-h", "--version"):
+    if first not in ("pr", "repo", "inbox", "diff", "doctor", "brief", "query", "--help", "-h", "--version"):
         argv = ["brief", *argv]
     args = parser.parse_args(argv)
     args.demo = getattr(args, "demo", False)
+    if args.command == "inbox" and not 1 <= args.limit <= 100:
+        raise Problem("USAGE", "Use an inbox limit from 1 to 100.")
     if args.command == "repo":
         if not 1 <= args.limit <= 100 or bool(args.target) == args.demo:
             raise Problem("USAGE", "Give OWNER/REPO or --demo and a limit from 1 to 100.")
@@ -1338,6 +1448,9 @@ def render(data, show_all=False):
         return
     if "changes" in data:
         render_diff(data)
+        return
+    if "viewer" in data:
+        render_inbox(data)
         return
     if "items" in data:
         render_queue(data)
@@ -1384,6 +1497,11 @@ def main(argv=None):
             data = (example_diff() if args.demo else
                     report_diff(read_report(args.before), read_report(args.after)))
             if data["changes"] or data["limited"]:
+                code = 2
+        elif args.command == "inbox":
+            data = inbox_report(args.limit, args.demo)
+            if data["truncated"] or any(i["actions"] or i["partial"]
+                                        for group in data["groups"].values() for i in group):
                 code = 2
         elif args.command == "repo":
             data = demo_queue(args.limit) if args.demo else repo_report(args.target, args.limit)

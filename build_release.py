@@ -34,6 +34,7 @@ FILES = (
     "test_brief.py",
     "test_checks.py",
     "test_diff.py",
+    "test_inbox.py",
     "test_install.py",
     "test_queue.py",
     "test_release.py",

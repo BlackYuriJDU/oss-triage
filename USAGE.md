@@ -77,6 +77,36 @@ After someone acts, use the CI-only command to verify the **current** head and t
 ./oss-triage pr 'litestar-org/polyfactory#952' --sha 7c86f53ab07e4392ea10baeb600f1d9013641dea --expect-prefix 'test (3.9,' 3 --require test_success
 ```
 
+## Your pull requests across repositories
+
+Use `inbox` when you have open pull requests in several projects and want to decide which to revisit first.
+
+```sh
+./oss-triage inbox --demo
+./oss-triage inbox
+./oss-triage inbox --limit 20 --json
+```
+
+The demo is offline. Live mode reads the open PRs **authored by your current GitHub CLI account**, including accessible private repositories. It excludes requests for you to review someone else's code. Check `./oss-triage doctor` before sharing a screen.
+
+The inbox scans the 50 most recently updated PRs by default. Set `--limit` from 1 to 100. The limit applies before grouping, so older PRs may need attention too. Each PR appears once. Read the evidence under the suggested step for other signals, including review threads, failed jobs and workflows that need attention.
+
+| Group in JSON | Where to start |
+| --- | --- |
+| `author` | Resolve conflicts, check feedback, request a review or inspect base updates. |
+| `investigate` | Inspect failures or incomplete signals. Skipped jobs alone cannot establish a failure. |
+| `maintainer` | Check a workflow or repository merge rules. A suggestion does not establish who has permission. |
+| `waiting` | Follow checks in progress or a review already requested. |
+| `draft` | Finish drafts. A workflow needing attention can take priority over draft status. |
+
+For example, an open PR with passing checks and a conflict appears under **Your turn**. A different repository's PR with the same number and a pending review can appear under **Waiting for review or CI**.
+
+The CLI reads up to eight PRs per page and rechecks the account, ordered PR identities, update times, heads and bases before reporting. A change invalidates the scan. These checks cannot freeze CI or reviews. The per-PR coverage limits below apply. The inbox skips annotations and cross-project failure grouping. Use `repo` for shared failures in one project.
+
+JSON includes `viewer`, `demo`, `total`, `scanned`, `truncated` and `groups`. Each group is an array in scan order. Entries include the repository, PR URL, full head, summary signals, title, linked issues, partial coverage and suggested next actor and step. Keep private results local. Use `repo` or `brief` for saved reports you want to compare with `diff`.
+
+Exit 2 means an action, incomplete coverage or a limited scan. Exit 1 means no usable report. Exit 0 means no action was detected in a complete scan, including an empty inbox. Always confirm merge requirements on GitHub.
+
 ## Repository scan
 
 ```sh
