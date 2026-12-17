@@ -1265,6 +1265,11 @@ def review_delta(before, after):
             limits.append("partial snapshot")
         if "workflow_actions" not in item and item["state"] == "OPEN" and sum(item["counts"].values()):
             limits.append("workflow evidence unavailable")
+        if item["state"] == "OPEN":
+            if item["mergeable"] == "UNKNOWN":
+                limits.append("mergeability unknown")
+            if item["merge_state"] == "UNKNOWN" or "VERIFY_MERGE_STATE" in item["actions"]:
+                limits.append("merge state unknown")
         if item["ci"] == "UNKNOWN":
             limits.append("CI unknown")
         if item["review"] is None:
@@ -1386,6 +1391,9 @@ def render_review_delta(data):
     if fields or data["threads"] or data["thread_status"]:
         changes.append(describe_delta(details, "brief")[0])
     # Highlight changes that can leave the visible totals unchanged.
+    if ("counts" in data["changed_fields"] and old["counts"]["PASS"] == new["counts"]["PASS"]
+            and sum(old["counts"].values()) == sum(new["counts"].values())):
+        changes.append(format_change("counts", dict(before=old["counts"], after=new["counts"])))
     for key in ("first_failure", "cancelled", "skipped", "neutral", "change_request_commits"):
         if key in data["changed_fields"]:
             changes.append(key.replace("_", " "))

@@ -207,6 +207,34 @@ class ReviewDeltaTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("rollup FAILURE", text)
 
+    def test_unknown_merge_signals_limit_review_even_with_a_direct_parent(self):
+        for meta in (dict(mergeable="UNKNOWN"), dict(mergeStateStatus="UNKNOWN")):
+            with self.subTest(meta=meta):
+                old = brief(**meta)
+                code, report = self.compare(old, old)
+                self.assertEqual(code, 2)
+                self.assertTrue(report["limited"])
+                self.assertIn("unknown", str(report["limits"]["before"]))
+                current = dict(brief(NEW, **meta), head_commit={"oid": NEW, "parents": [SHA]})
+                _, report = self.compare(brief(), current)
+                self.assertTrue(report["limited"])
+                self.assertIsNone(report["compare_url"])
+                self.assertIn("Files changed", report["recommendation"])
+
+    def test_second_failure_visible_when_passed_and_total_are_unchanged(self):
+        def failed_report(second):
+            data = response(job("a", "FAILURE", "1"), second, state="FAILURE")
+            with patch.object(cli, "graphql", return_value=data):
+                return invoke("brief", REF)[1]
+
+        before = failed_report(job("b", None, "2", status="IN_PROGRESS"))
+        after = failed_report(job("b", "FAILURE", "2"))
+        code, text = self.compare(before, after, text=True)
+        self.assertEqual(code, 2)
+        self.assertIn("fail 1 → 2", text)
+        self.assertIn("wait 1 → 0", text)
+        self.assertNotIn("Changed      ", self.compare(after, after, text=True)[1])
+
     def test_demo_matches_documented_example(self):
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
