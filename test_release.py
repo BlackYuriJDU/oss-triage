@@ -218,5 +218,51 @@ class ReleaseOutputTests(unittest.TestCase):
                         self.assertEqual(path.read_bytes(), content)
 
 
+class MissingInputTests(unittest.TestCase):
+    """A source checkout missing one listed file fails with a short error."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        (self.root / "present.txt").write_text("kept\n", encoding="utf-8")
+        self.files = ("present.txt", "docs/missing.md")
+
+    def test_missing_input_is_named_before_any_output(self):
+        with patch.object(build_release, "ROOT", self.root), \
+                patch.object(build_release, "FILES", self.files), \
+                self.assertRaises(SystemExit) as done:
+            build_release.main()
+        message = str(done.exception.code)
+        self.assertIn("docs/missing.md", message)
+        self.assertNotIn(str(self.root), message)
+        self.assertFalse((self.root / "dist").exists())
+
+    def test_command_line_reports_missing_input_without_traceback(self):
+        script = ("import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); "
+                  "import build_release as b; b.ROOT = Path(sys.argv[2]); "
+                  "b.FILES = tuple(sys.argv[3:]); b.main()")
+        proc = subprocess.run([sys.executable, "-IB", "-c", script, str(ROOT), str(self.root),
+                               *self.files], capture_output=True, text=True, timeout=10)
+        self.assertEqual(proc.returncode, 1)
+        self.assertEqual(proc.stdout, "")
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertIn("docs/missing.md", proc.stderr)
+        self.assertNotIn(str(self.root), proc.stderr)
+        self.assertLessEqual(len(proc.stderr.strip().splitlines()), 2)
+        self.assertFalse((self.root / "dist").exists())
+
+    @unittest.skipUnless(os.name == "posix", "Requires symlinks")
+    def test_symlinked_input_is_still_refused(self):
+        (self.root / "link.txt").symlink_to(self.root / "present.txt")
+        with patch.object(build_release, "ROOT", self.root), \
+                patch.object(build_release, "FILES", ("present.txt", "link.txt")), \
+                self.assertRaises(SystemExit) as done:
+            build_release.main()
+        self.assertIn("link.txt", str(done.exception.code))
+        self.assertNotIn("missing", str(done.exception.code).lower())
+        self.assertFalse((self.root / "dist").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

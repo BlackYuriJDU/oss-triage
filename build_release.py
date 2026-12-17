@@ -50,6 +50,8 @@ def archive_bytes():
     with ZipFile(output, "w", compression=ZIP_STORED) as archive:
         for name in FILES:
             src = ROOT / name
+            if not src.exists() and not src.is_symlink():
+                raise ValueError(f"Missing release input {name}")
             if src.resolve() != src or not src.is_file():
                 raise ValueError(f"Expected a regular source file at {name}")
             info = ZipInfo(f"{NAME}/{name}", date_time=(1980, 1, 1, 0, 0, 0))
@@ -74,7 +76,12 @@ def write_once(path, data):
 
 
 def main():
-    data = archive_bytes()
+    # Name the relative input, never an absolute path, and create no output.
+    try:
+        data = archive_bytes()
+    except ValueError as error:
+        raise SystemExit(f"{error}. Restore it from a clean checkout, "
+                         "or update FILES in build_release.py.") from None
     dest = ROOT / "dist"
     if dest.is_symlink():
         raise SystemExit("Refusing to write through a dist symlink.")
