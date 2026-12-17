@@ -175,6 +175,29 @@ class InterfaceTests(unittest.TestCase):
             self.assertTrue(r["query"].startswith("query "))
             self.assertNotIn("mutation", r["query"])
 
+    def help_text(self, *args):
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout), self.assertRaises(SystemExit) as done:
+            cli.main([*args, "--help"])
+        self.assertEqual(done.exception.code, 0)
+        return stdout.getvalue()
+
+    def test_query_help_lists_only_accepted_options(self):
+        text = self.help_text("query")
+        self.assertIn("usage: oss-triage query [-h] [--json] target", text)
+        self.assertIn("--json", text)
+        self.assertNotIn("--demo", text)
+        self.assertIn("--demo", self.help_text("brief"))
+        with patch.object(cli, "graphql", side_effect=AssertionError):
+            for args in [("query", "--demo", "example/widgets#7"), ("--demo", "query", "example/widgets#7"),
+                         ("query", "--demo")]:
+                with self.subTest(args=args):
+                    code, r = invoke(*args)
+                    self.assertEqual((code, r["error"]), (1, "USAGE"))
+            code, r = invoke("query", "example/widgets#7")
+            self.assertEqual((code, r["variables"]["number"]), (0, 7))
+            self.assertTrue(r["query"].startswith("query "))
+
     def test_invalid_arguments_do_not_access_network_or_echo_tokens(self):
         with patch.object(cli, "graphql", side_effect=AssertionError):
             for args in [("pr", URL.replace("github.com", "github.com.evil")),
