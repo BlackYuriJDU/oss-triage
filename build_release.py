@@ -38,6 +38,7 @@ FILES = (
     "test_install.py",
     "test_queue.py",
     "test_release.py",
+    "test_review_delta.py",
     "test_workflows.py",
     "triage-queue.png",
 )

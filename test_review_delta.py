@@ -1,0 +1,226 @@
+"""Two local brief snapshots, with optional parent evidence from the snapshot producer."""
+import contextlib
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import pr_checks as cli
+from test_brief import REF, response, reviews
+from test_checks import SHA, URL, invoke, job
+
+
+NEW = "c" * 40
+
+
+def brief(head=SHA, checks=True, **meta):
+    page = response(job(), head=head, meta=meta, state="SUCCESS" if checks else None)
+    with patch.object(cli, "graphql", return_value=page):
+        return invoke("brief", REF)[1]
+
+
+def new_commit():
+    return brief(), dict(brief(NEW), head_commit={"oid": NEW, "parents": [SHA]})
+
+
+def possible_rebase():
+    return brief(), dict(brief(NEW), head_commit={"oid": NEW, "parents": ["d" * 40]})
+
+
+def old_green_only():
+    return brief(), brief(NEW, checks=False)
+
+
+class ReviewDeltaTests(unittest.TestCase):
+    def compare(self, first, second, text=False):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = [Path(tmp) / name for name in ("before.json", "after.json")]
+            for path, data in zip(paths, (first, second)):
+                path.write_text(json.dumps(data), encoding="utf-8")
+            args = ["review-delta", *map(str, paths)]
+            with patch.object(cli, "graphql", side_effect=AssertionError("network")), \
+                    patch.object(cli.subprocess, "run", side_effect=AssertionError("subprocess")):
+                if not text:
+                    return invoke(*args)
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    code = cli.main(args)
+                return code, output.getvalue()
+
+    def test_direct_parent_links_only_the_supplied_pair(self):
+        code, data = self.compare(*new_commit())
+        self.assertEqual(code, 2)
+        self.assertEqual(data["baseline"]["head"], SHA)
+        self.assertEqual(data["current"]["head"], NEW)
+        self.assertEqual(data["compare_url"], f"https://github.com/example/widgets/compare/{SHA}...{NEW}")
+        self.assertEqual(data["current"]["review"], "APPROVED")
+        self.assertIn("Review", data["recommendation"])
+        _, text = self.compare(*new_commit(), text=True)
+        self.assertIn("Approval commit unknown", text)
+        self.assertNotIn("safe to merge", text.lower())
+
+    def test_unverified_history_never_guesses_a_rebase_or_uses_a_supplied_url(self):
+        first, second = possible_rebase()
+        for proof in (None, second["head_commit"], {"oid": SHA, "parents": [SHA]},
+                      {"oid": NEW, "parents": [SHA, "d" * 40]}):
+            current = dict(second, head_commit=proof, compare_url="https://example.org/SECRET")
+            code, text = self.compare(first, current, text=True)
+            self.assertEqual(code, 2)
+            self.assertIn(URL, text)
+            self.assertIn("ancestry unknown", text)
+            self.assertNotIn("rebase", text.lower())
+            self.assertNotIn("/compare/", text)
+            self.assertNotIn("SECRET", text)
+
+    def test_only_old_checks_passed(self):
+        before, after = old_green_only()
+        code, data = self.compare(before, after)
+        self.assertEqual(code, 2)
+        self.assertEqual(data["baseline"]["ci"], "PASS")
+        self.assertEqual(data["current"]["ci"], "UNKNOWN")
+        _, text = self.compare(before, after, text=True)
+        self.assertIn("Current CI   UNKNOWN", text)
+        self.assertIn("no checks reported", text)
+        self.assertIn(URL, text)
+
+    def test_base_and_target_change_without_a_new_head(self):
+        before = brief()
+        after = dict(before, base="release", base_sha="e" * 40, target_sha="f" * 40)
+        code, text = self.compare(before, after, text=True)
+        self.assertEqual(code, 2)
+        self.assertIn("main", text)
+        self.assertIn("release", text)
+        self.assertIn("eeeeeee", text)
+        self.assertIn("fffffff", text)
+        self.assertNotIn("/compare/", text)
+
+    def test_change_request_commit_is_independent_of_baseline(self):
+        other = "d" * 40
+        current = brief(NEW, reviewDecision="CHANGES_REQUESTED", latestReviews=reviews(other))
+        _, text = self.compare(brief(), current, text=True)
+        self.assertIn("CHANGES_REQUESTED", text)
+        self.assertIn(other, text)
+        self.assertNotIn("Approval commit", text)
+
+    def test_partial_snapshot_holds_comparison(self):
+        before, after = new_commit()
+        after.update(unresolved_threads=None, unresolved_thread_ids=None, outdated_thread_ids=None)
+        code, data = self.compare(before, after)
+        self.assertEqual(code, 2)
+        self.assertIsNone(data["compare_url"])
+        self.assertIn("incomplete review threads", str(data["limits"]))
+        self.assertEqual(data["url"], URL)
+
+    def test_same_head_uses_current_review_and_ci(self):
+        original = brief()
+        self.assertEqual(self.compare(original, original)[0], 0)
+        code, data = self.compare(original, brief(checks=False, reviewDecision=None))
+        self.assertEqual(code, 2)
+        self.assertIsNone(data["current"]["review"])
+        self.assertIsNone(data["compare_url"])
+
+    def test_plain_briefs_and_stdin_cannot_establish_parentage(self):
+        old, new = brief(), brief(NEW)
+        with tempfile.TemporaryDirectory() as folder:
+            first = Path(folder) / "baseline.json"
+            first.write_text(json.dumps(old), encoding="utf-8")
+            stream = io.TextIOWrapper(io.BytesIO(json.dumps(new).encode()))
+            with stream, patch.object(cli.sys, "stdin", stream):
+                code, data = invoke("review-delta", str(first), "-")
+        self.assertEqual(code, 2)
+        self.assertTrue(data["limited"])
+        self.assertIn("ancestry unknown", data["limits"]["after"])
+        self.assertIsNone(data["compare_url"])
+        self.assertIn("Files changed", data["recommendation"])
+
+    def test_partial_tip_and_retargeting_prevent_a_narrow_comparison(self):
+        before, after = new_commit()
+        for current in (dict(after, target_sha=None), dict(after, base="release"),
+                        dict(after, target_sha="d" * 40)):
+            code, data = self.compare(before, current)
+            self.assertEqual(code, 2)
+            self.assertIsNone(data["compare_url"])
+            self.assertIn("Files changed", data["recommendation"])
+
+    def test_unknown_target_is_not_an_unchanged_base(self):
+        before, after = new_commit()
+        _, data = self.compare(before, dict(after, target_sha=None))
+        self.assertIsNone(data["base_changed"])
+        self.assertIn("target tip unknown", data["limits"]["after"])
+
+    def test_inconsistent_green_cannot_be_reported(self):
+        before, after = old_green_only()
+        code, error = self.compare(before, dict(after, ci="PASS"))
+        self.assertEqual((code, error["error"]), (1, "INVALID_REPORT"))
+
+    def test_replaced_thread_is_visible_even_when_the_count_is_equal(self):
+        old = dict(brief(), unresolved_threads=1, unresolved_thread_ids=["private-old"])
+        new = dict(old, unresolved_thread_ids=["private-new"])
+        code, data = self.compare(old, new)
+        self.assertEqual(code, 2)
+        self.assertEqual(data.get("threads"), {"added": 1, "removed": 1})
+        _, text = self.compare(old, new, text=True)
+        self.assertIn("unresolved threads +1 / -1", text)
+        self.assertNotIn("private-", text + json.dumps(data))
+
+    def test_outdated_thread_on_unchanged_head(self):
+        old = dict(brief(), unresolved_threads=1, unresolved_thread_ids=["private-thread"])
+        new = dict(old, outdated_thread_ids=["private-thread"])
+        _, text = self.compare(old, new, text=True)
+        self.assertIn("1 open thread became outdated", text)
+        self.assertNotIn("private-thread", text)
+
+    def test_merge_block_is_visible_without_guessing_a_cause(self):
+        old = brief()
+        new = dict(old, merge_state="BLOCKED", actions=["MERGE_BLOCKED"])
+        code, text = self.compare(old, new, text=True)
+        self.assertEqual(code, 2)
+        self.assertIn("merge CLEAN → BLOCKED", text)
+        self.assertIn("merge requirements", text)
+        self.assertEqual(self.compare(old, new)[1]["current"].get("merge_state"), "BLOCKED")
+
+    def test_contradictory_ci_signals_are_rejected_on_either_side(self):
+        good = brief()
+        for bad in (dict(good, first_failure="SECRET"), dict(good, ci="FAIL"),
+                    dict(good, ci="WAIT"), dict(good, rollup="FAILURE")):
+            for pair in ((good, bad), (bad, good)):
+                with self.subTest(pair=pair):
+                    code, data = self.compare(*pair)
+                    self.assertEqual((code, data.get("error")), (1, "INVALID_REPORT"))
+                    self.assertNotIn("SECRET", json.dumps(data))
+
+    def test_disappearing_workflow_is_not_reported_as_a_success(self):
+        current = brief()
+        run = dict(url="https://github.com/example/widgets/actions/runs/23", attempt=1)
+        old = dict(current, workflow_actions=[run], actions=["CHECK_WORKFLOW"])
+        code, text = self.compare(old, current, text=True)
+        self.assertEqual(code, 2)
+        self.assertIn("Earlier workflow action no longer observed", text)
+        self.assertNotIn("workflow passed", text.lower())
+
+    def test_failing_rollup_can_have_no_failed_jobs(self):
+        good = brief()
+        failed = dict(good, ci="FAIL", rollup="FAILURE", actions=["CHECK_FAILURE"])
+        code, text = self.compare(good, failed, text=True)
+        self.assertEqual(code, 2)
+        self.assertIn("rollup FAILURE", text)
+
+    def test_demo_matches_documented_example(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(cli.main(["review-delta", "--demo"]), 2)
+        self.assertIn(output.getvalue(), Path(__file__).with_name("USAGE.md").read_text(encoding="utf-8"))
+        self.assertIn("[DEMO]", output.getvalue())
+        self.assertLessEqual(len(output.getvalue().splitlines()), 12)
+
+    def test_reject_unrelated_inputs(self):
+        before, after = new_commit()
+        for url in (URL[:-1] + "8", URL.replace("example", "elsewhere")):
+            code, error = self.compare(before, dict(after, url=url))
+            self.assertEqual((code, error["error"]), (1, "INCOMPATIBLE_REPORTS"))
+        queue = cli.demo_queue(1)
+        self.assertEqual(self.compare(queue, queue)[0], 1)
+        self.assertEqual(self.compare(before, dict(after, head="bad"))[0], 1)
+        self.assertEqual(invoke("review-delta", "-", "-")[0], 1)

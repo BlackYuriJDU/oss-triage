@@ -1251,6 +1251,169 @@ def report_diff(first, second):
                 limited=bool(old_limits or new_limits), limits=dict(before=old_limits, after=new_limits))
 
 
+def review_delta(before, after):
+    """Compare saved briefs. Only a snapshot producer can supply parent evidence."""
+    diff = report_diff(before, after)
+    if diff["mode"] != "brief":
+        raise Problem("INCOMPATIBLE_REPORTS", "Review Delta needs two saved brief reports.")
+
+    def snapshot_fields(item, side):
+        limits = diff["limits"][side]
+        if item.get("target_sha") is None and "target_sha" in item:
+            limits.append("target tip unknown")
+        if item.get("partial"):
+            limits.append("partial snapshot")
+        if "workflow_actions" not in item and item["state"] == "OPEN" and sum(item["counts"].values()):
+            limits.append("workflow evidence unavailable")
+        if item["ci"] == "UNKNOWN":
+            limits.append("CI unknown")
+        if item["review"] is None:
+            limits.append("review decision unknown")
+        # Brief has no user-specified job requirements. The rollup can still
+        # fail or be pending even when every visible job has passed.
+        states = {name for name, count in item["counts"].items() if count} or {"UNKNOWN"}
+        states.add(verdict(item["rollup"]))
+        expected = next(name for name in ORDER if name in states)
+        if ((item["ci"] != expected and item["ci"] != "UNKNOWN") or
+                (item["first_failure"] and not item["counts"]["FAIL"])):
+            raise Problem("INVALID_REPORT", "CI disagrees with the saved counts or rollup.")
+        keys = ("head", "base", "base_sha", "target_sha", "ci", "counts", "rollup", "review",
+                "change_request_commits", "unresolved_threads", "state", "draft",
+                "mergeable", "merge_state", "review_requests")
+        summary = {k: item.get(k) for k in keys}
+        runs = item.get("workflow_actions")
+        summary["workflow_action_required"] = None if runs is None else bool(runs)
+        return summary
+
+    old = snapshot_fields(before, "before")
+    new = snapshot_fields(after, "after")
+    moved = old["head"] != new["head"]
+    base_changed = old["base"] != new["base"] or old["base_sha"] != new["base_sha"]
+    if not base_changed:
+        tips = old["target_sha"], new["target_sha"]
+        base_changed = None if None in tips else tips[0] != tips[1]
+    commit = after.get("head_commit")
+    direct = (isinstance(commit, dict) and commit.get("oid") == new["head"]
+              and commit.get("parents") == [old["head"]])
+    compare = None
+    if moved and not direct:
+        diff["limits"]["after"].append("ancestry unknown")
+    limited = any(diff["limits"].values())
+    if moved and direct and not limited and not base_changed:
+        compare = f"https://github.com/{diff['repository']}/compare/{old['head']}...{new['head']}"
+
+    if new["state"] != "OPEN":
+        action = "Check the PR timeline for its final disposition."
+    elif base_changed or (moved and limited):
+        action = "Re-review the full Files changed tab on the PR against the current base."
+    elif limited:
+        action = "Verify the incomplete signals on the PR before resuming review."
+    elif compare:
+        action = "Review the new commit in the comparison below."
+    elif new["workflow_action_required"]:
+        action = "Inspect the workflow requiring attention on the current head."
+    elif new["unresolved_threads"]:
+        action = "Revisit unresolved review threads on the PR."
+    elif new["ci"] in ("WAIT", "FAIL"):
+        action = "Inspect the current head’s checks on the PR."
+    elif new["merge_state"] == "BLOCKED":
+        action = "Check GitHub’s merge requirements on the PR."
+    else:
+        action = "Check the PR conversation for replies since the baseline."
+    # report_diff has already removed raw thread IDs. Keep membership and
+    # position changes even when the total number of open threads is stable.
+    delta = diff["changes"][0] if diff["changes"] else {}
+    return dict(mode="review-delta", demo=diff["demo"], url=after["url"], baseline=old, current=new,
+                changed=bool(delta), changed_fields=sorted(delta.get("fields", {})),
+                threads=delta.get("threads"), thread_status=delta.get("thread_status"),
+                limited=limited, limits=diff["limits"],
+                head_changed=moved, base_changed=base_changed, compare_url=compare, recommendation=action)
+
+
+def render_review_delta(data):
+    old, new = data["baseline"], data["current"]
+    width = prefix_width([s[k] for s in (old, new) for k in ("base_sha", "target_sha") if s[k]])
+
+    def base(s):
+        tip = s["target_sha"]
+        branch = s["base"] if old["base"] != new["base"] else short(s["base"])
+        return f"{branch} @{s['base_sha'][:width]} (tip {tip[:width] if tip else 'unknown'})"
+
+    def checks(s):
+        total = sum(s["counts"].values())
+        summary = f"{s['counts']['PASS']}/{total} passed" if total else "no checks reported"
+        if s["ci"] != "PASS" and total and s["counts"]["PASS"] == total:
+            summary += " · rollup " + short(s["rollup"] or "unknown")
+        return f"{s['ci']} · {summary}"
+
+    print(("[DEMO] " if data["demo"] else "") + "Review Delta · " + data["url"])
+    if new["state"] != "OPEN" or new["draft"]:
+        print("Status       " + ("Draft" if new["state"] == "OPEN" else new["state"]))
+    print("Baseline     " + old["head"])
+    print("Current      " + new["head"])
+    base_update = " → " + base(new) if data["base_changed"] or base(old) != base(new) else ""
+    print("Base         " + base(old) + base_update)
+    if not data["head_changed"]:
+        print("Scope        Same head")
+    elif data["compare_url"]:
+        print("Scope        Snapshot lists the baseline as the sole parent")
+    else:
+        print("Scope        Head changed · changed files unknown")
+    print("Earlier CI   " + checks(old))
+    print("Current CI   " + checks(new))
+    if new["workflow_action_required"]:
+        print("             Workflow action required on the current head")
+    elif old["workflow_action_required"] and new["workflow_action_required"] is False:
+        print("             Earlier workflow action no longer observed")
+    decision = new["review"] or "unknown"
+    previous = (old["review"] or "unknown") + " → " if old["review"] != new["review"] else ""
+    print(f"Review       {previous}{decision} at capture")
+    if decision == "APPROVED":
+        print("             Approval commit unknown")
+    elif decision == "CHANGES_REQUESTED":
+        commits = new["change_request_commits"]
+        if commits and len(commits) > 1:
+            width = prefix_width(commits + [old["head"], new["head"]])
+            commits = [oid[:width] for oid in commits]
+        print("             Changes requested on " + (", ".join(commits) if commits else "unknown commit"))
+    # Reuse the diff's wording for changes that the head and CI lines omit.
+    fields = {k: dict(before=old[k], after=new[k]) for k in data["changed_fields"]
+              if k in ("mergeable", "merge_state", "review_requests", "unresolved_threads", "draft", "state")}
+    details = dict(fields=fields, jobs=[], threads=data["threads"])
+    if data["thread_status"]:
+        details["thread_status"] = data["thread_status"]
+    changes = []
+    if fields or data["threads"] or data["thread_status"]:
+        changes.append(describe_delta(details, "brief")[0])
+    # Highlight changes that can leave the visible totals unchanged.
+    for key in ("first_failure", "cancelled", "skipped", "neutral", "change_request_commits"):
+        if key in data["changed_fields"]:
+            changes.append(key.replace("_", " "))
+    if "workflow_actions" in data["changed_fields"] and all(
+            s["workflow_action_required"] for s in (old, new)):
+        changes.append("workflow runs or attempts")
+    if changes:
+        print("Changed      " + " · ".join(changes))
+    if new["unresolved_threads"] and "unresolved_threads" not in fields and not data["threads"]:
+        print(f"Threads      {new['unresolved_threads']} unresolved")
+    for side, limits in data["limits"].items():
+        if limits:
+            print(f"Limited {side} · " + ", ".join(limits))
+    print("Next         " + data["recommendation"])
+    if data["compare_url"]:
+        print(data["compare_url"])
+
+
+def example_review_delta():
+    source, context = demo_snapshot(brief=True)
+    context.update(mergeable="MERGEABLE", merge_state="CLEAN", review="APPROVED",
+                   review_requests=0, workflow_actions=[])
+    first = brief_report(report(source, set(), True, []), context)
+    head = "3" * 40
+    second = dict(first, head=head, head_commit=dict(oid=head, parents=[first["head"]]))
+    return review_delta(first, second)
+
+
 def example_diff():
     before, after = demo_queue(4), demo_queue(4)
     fixed = after["items"][0]
@@ -1386,10 +1549,14 @@ def parse(argv):
     repo = command("repo", "Group open PRs by shared issues and CI failures, with next steps.")
     repo.add_argument("target", nargs="?", help="OWNER/REPO. Omit for --demo.")
     repo.add_argument("--limit", type=int, default=50, help="newest open PRs, 1–100 (default 50)")
-    diff = command("diff", "Compare two saved JSON reports offline. Use - for one piped input.")
-    diff.epilog = "Exit 0 unchanged, 1 invalid input, 2 changes or incomplete coverage."
-    diff.add_argument("before", nargs="?", help="earlier report")
-    diff.add_argument("after", nargs="?", help="later report")
+    for name, help_text in (
+        ("diff", "Compare two saved JSON reports offline. Use - for one piped input."),
+        ("review-delta", "Revisit a PR offline using two saved brief reports. Use - for one piped input."),
+    ):
+        diff = command(name, help_text)
+        diff.epilog = "Exit 0 unchanged, 1 invalid input, 2 changes or incomplete coverage."
+        diff.add_argument("before", nargs="?", help="earlier report")
+        diff.add_argument("after", nargs="?", help="later report")
     query = command("query", "Print the fixed read-only GraphQL query and variables offline.")
     query.add_argument("target", help="PR URL or OWNER/REPO#NUMBER")
     brief = command("brief", "One-line PR triage. The command name is optional.")
@@ -1404,7 +1571,8 @@ def parse(argv):
                     help="require exactly COUNT checks with distinct names starting with PREFIX")
     pr.add_argument("--all", action="store_true", help="also print every successful check")
     first = next((a for a in argv if a not in ("--json", "--demo")), None)
-    if first not in ("pr", "repo", "inbox", "diff", "doctor", "brief", "query", "--help", "-h", "--version"):
+    if first not in ("pr", "repo", "inbox", "diff", "review-delta", "doctor", "brief", "query",
+                     "--help", "-h", "--version"):
         argv = ["brief", *argv]
     args = parser.parse_args(argv)
     args.demo = getattr(args, "demo", False)
@@ -1416,10 +1584,11 @@ def parse(argv):
         if not args.demo and (not re.fullmatch(REPO, args.target) or
                               args.target.split("/")[1] in (".", "..")):
             raise Problem("INVALID_REPO", "Use OWNER/REPO.")
-    if args.command == "diff":
+    if args.command in ("diff", "review-delta"):
         if (args.demo and args.before is not None) or (not args.demo and
                 (args.after is None or args.before == args.after == "-")):
-            raise Problem("USAGE", "Use diff BEFORE AFTER or diff --demo. Only one input may be -.")
+            raise Problem("USAGE", f"Use {args.command} BEFORE AFTER or {args.command} --demo. "
+                          "Only one input may be -.")
     if args.command == "query" and args.demo:
         parser.error("query needs a real target")
     if args.command in ("pr", "brief"):
@@ -1445,6 +1614,9 @@ def render(data, show_all=False):
     if "query" in data:
         print(data["query"])
         print(json.dumps(data["variables"]))
+        return
+    if data.get("mode") == "review-delta":
+        render_review_delta(data)
         return
     if "changes" in data:
         render_diff(data)
@@ -1493,6 +1665,11 @@ def main(argv=None):
         args = parse(argv)
         if args.command == "doctor":
             data = doctor(args.demo)
+        elif args.command == "review-delta":
+            data = (example_review_delta() if args.demo else
+                    review_delta(read_report(args.before), read_report(args.after)))
+            if data["changed"] or data["limited"]:
+                code = 2
         elif args.command == "diff":
             data = (example_diff() if args.demo else
                     report_diff(read_report(args.before), read_report(args.after)))

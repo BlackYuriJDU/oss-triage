@@ -125,6 +125,39 @@ For example, the demo includes `{"url":"https://github.com/example/widgets/issue
 
 Exit 2 indicates an action or partial coverage. Exit 0 includes an empty queue. Exit 1 indicates invalid input, a failed read or inconsistent data. For example, `./oss-triage repo owner --json` returns `{"error":"INVALID_REPO","message":"Use OWNER/REPO."}` without a live call.
 
+## Review Delta
+
+Use `./oss-triage review-delta before.json after.json` with two saved `brief --json` snapshots of the same PR, in that order. Choose the snapshot you saved at review time first. The command reads local data only. It accepts `-` for one input and `--json` for a structured report.
+
+Try this fictional example without GitHub access.
+
+```sh
+./oss-triage review-delta --demo
+```
+
+Expected output (exit 2)
+
+```text
+[DEMO] Review Delta · https://github.com/example/widgets/pull/7
+Baseline     1111111111111111111111111111111111111111
+Current      3333333333333333333333333333333333333333
+Base         main @2222222 (tip 2222222)
+Scope        Snapshot lists the baseline as the sole parent
+Earlier CI   PASS · 4/4 passed
+Current CI   PASS · 4/4 passed
+Review       APPROVED at capture
+             Approval commit unknown
+Next         Review the new commit in the comparison below.
+https://github.com/example/widgets/compare/1111111111111111111111111111111111111111...3333333333333333333333333333333333333333
+```
+
+- The first head is your chosen baseline. The report cannot establish when you reviewed it. GitHub's observed decision and each head's CI results are separate. A saved approval has no commit ID in a brief. Only explicit `change_request_commits` identify commits with change requests.
+- The report shows changes in merge status and open review threads, including replacements that leave the count unchanged. When a workflow stops asking for action, its outcome is still unconfirmed. A failing GitHub rollup can coexist with passing visible jobs.
+- In JSON, `changed_fields` names the changed summary fields. `threads` and `thread_status` use the saved diff’s counts and omit raw thread IDs. A null `base_changed` means the target tip could not be compared.
+- Ordinary briefs contain no ancestry. When the head changes, expect a link to the PR and a recommendation to review the full change. A different SHA alone cannot distinguish a new commit from rewritten history.
+- The demo has extra evidence. An offline producer that already knows the current commit's parents may include `"head_commit": {"oid": "<current full SHA>", "parents": ["<baseline full SHA>"]}` in the second brief. Only an exact match with one parent, unchanged base and complete signals gives a comparison link. The CLI trusts the supplied metadata and never looks up commits, computes file changes or checks link availability.
+- Exit 0 means no tracked change or coverage limit, 2 means changed or limited, and 1 means invalid or incompatible reports. No exit code certifies merge readiness.
+
 ## Compare two reports
 
 For PR summaries and repository scans, `diff` compares cancellation counts when both inputs contain `cancelled`. It omits job links. Older reports still compare on their shared fields and can miss a failure changing to a cancellation.
