@@ -3,6 +3,7 @@
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
+from stat import S_ISREG
 from zipfile import ZIP_STORED, ZipFile, ZipInfo
 
 from pr_checks import VERSION
@@ -56,13 +57,18 @@ def archive_bytes():
     return output.getvalue()
 
 
+def require_match(path, data):
+    info = path.lstat()
+    if not S_ISREG(info.st_mode) or info.st_size != len(data) or path.read_bytes() != data:
+        raise SystemExit(f"Refusing to overwrite {path}. Move the old file first.")
+
+
 def write_once(path, data):
     try:
         with path.open("xb") as output:
             output.write(data)
     except FileExistsError:
-        if path.is_symlink() or not path.is_file() or path.read_bytes() != data:
-            raise SystemExit(f"Refusing to overwrite {path}. Move the old file first.")
+        require_match(path, data)
 
 
 def main():
@@ -73,8 +79,15 @@ def main():
     dest.mkdir(exist_ok=True)
     path = dest / f"{NAME}.zip"
     checksum = f"{sha256(data).hexdigest()}  {path.name}\n"
-    write_once(path, data)
-    write_once(dest / f"{path.name}.sha256", checksum.encode("ascii"))
+    outputs = ((path, data), (dest / f"{path.name}.sha256", checksum.encode("ascii")))
+    # Reject a stale checksum before creating its ZIP. Still create exclusively below.
+    for target, content in outputs:
+        try:
+            require_match(target, content)
+        except FileNotFoundError:
+            pass
+    for target, content in outputs:
+        write_once(target, content)
     print(checksum, end="")
 
 
