@@ -123,8 +123,11 @@ class Problem(Exception):
 
 
 class Parser(argparse.ArgumentParser):
+    # Fixed text such as "oss-triage inbox", never built from the arguments.
+    hint = None
+
     def error(self, message):
-        raise Problem("USAGE", f"Check command arguments with {PROGRAM} --help.")
+        raise Problem("USAGE", f"Check command arguments with {self.hint or PROGRAM} --help.")
 
 
 def printable(value):
@@ -1548,8 +1551,10 @@ def parse(argv):
     commands = parser.add_subparsers(required=True, dest="command")
 
     def command(name, description):
-        return commands.add_parser(name, parents=[common], allow_abbrev=False,
-                                   help=description, description=description)
+        sub = commands.add_parser(name, parents=[common], allow_abbrev=False,
+                                  help=description, description=description)
+        sub.hint = f"{PROGRAM} {name}"
+        return sub
 
     command("doctor", "Check the runtime and gh login, or try --demo offline.")
     inbox = command("inbox", "Triage your open PRs across repositories, grouped by next step.")
@@ -1581,6 +1586,8 @@ def parse(argv):
     first = next((a for a in argv if a not in ("--json", "--demo")), None)
     if first not in ("pr", "repo", "inbox", "diff", "review-delta", "doctor", "brief", "query",
                      "--help", "-h", "--version"):
+        # The command name was not typed, so keep the general hint.
+        brief.hint = None
         argv = ["brief", *argv]
     args = parser.parse_args(argv)
     args.demo = getattr(args, "demo", False)
@@ -1598,7 +1605,7 @@ def parse(argv):
             raise Problem("USAGE", f"Use {args.command} BEFORE AFTER or {args.command} --demo. "
                           "Only one input may be -.")
     if args.command == "query" and args.demo:
-        parser.error("query needs a real target")
+        query.error("query needs a real target")
     if args.command in ("pr", "brief"):
         if bool(args.target) == args.demo or (args.demo and args.sha is not None):
             raise Problem("USAGE", "Give a PR target, or use --demo without a target or SHA.")
