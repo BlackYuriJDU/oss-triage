@@ -200,6 +200,22 @@ class ReviewDeltaTests(unittest.TestCase):
         self.assertIn("Earlier workflow action no longer observed", text)
         self.assertNotIn("workflow passed", text.lower())
 
+    def test_rollup_change_visible_with_unchanged_failure_count(self):
+        def failed_report(state):
+            status = dict(__typename="StatusContext", id="s1", context="coverage",
+                          state=state, targetUrl=None)
+            with patch.object(cli, "graphql", return_value=response(status, state=state)):
+                return invoke("brief", REF)[1]
+
+        before, after = failed_report("ERROR"), failed_report("FAILURE")
+        code, report = self.compare(before, after)
+        self.assertEqual((code, report["changed_fields"]), (2, ["rollup"]))
+        code, text = self.compare(before, after, text=True)
+        self.assertEqual(code, 2)
+        self.assertIn("Earlier CI   FAIL · 0/1 passed · rollup ERROR", text)
+        self.assertIn("Current CI   FAIL · 0/1 passed · rollup FAILURE", text)
+        self.assertNotIn("rollup", self.compare(after, after, text=True)[1])
+
     def test_failing_rollup_can_have_no_failed_jobs(self):
         good = brief()
         failed = dict(good, ci="FAIL", rollup="FAILURE", actions=["CHECK_FAILURE"])
