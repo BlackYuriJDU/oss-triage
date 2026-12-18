@@ -205,6 +205,19 @@ class ReleaseOutputTests(unittest.TestCase):
             build_release.main()
         self.assertEqual(list(self.dist.iterdir()), [self.checksum])
 
+    def test_missing_input_names_the_file_and_creates_no_output(self):
+        root = build_release.ROOT
+        (root / "README.md").write_text("present\n", encoding="utf-8")
+        with patch.object(build_release, "FILES", ("README.md", "docs/missing.md")), \
+                patch("builtins.print") as printed:
+            with self.assertRaises(SystemExit) as stopped:
+                build_release.main()
+        message = str(stopped.exception.code)
+        self.assertIn("Missing release input docs/missing.md", message)
+        self.assertNotIn(str(root), message)
+        printed.assert_not_called()
+        self.assertEqual(list(self.dist.iterdir()), [])
+
     def test_matching_outputs_can_be_reused_or_completed(self):
         with patch("builtins.print"):
             build_release.main()
