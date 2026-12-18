@@ -18,6 +18,8 @@
 | See which review threads changed since yesterday | [Compare two saved reports](#what-changed-since-the-last-check) |
 | Find a CI failure shared by several PRs | [Scan a repository](#triage-a-repository) |
 
+**Tried the inspector on a public PR?** What were you planning to do? What did oss-triage suggest? What did you do next, and why? [Reply in issue #1](https://github.com/LarryHu0217/oss-triage/issues/1) with the PR link, commit SHA and check time if safe to share.
+
 Both tools are read-only. The browser starts with fictional examples. For live CLI checks, use your existing GitHub CLI login.
 
 ## Try it offline
