@@ -2,7 +2,7 @@
 
 ## PR summary
 
-Pass a GitHub pull request URL or a quoted `owner/repo#number` reference. The `brief` subcommand is optional.
+Pass a GitHub pull request URL or a quoted `owner/repo#number` reference. A PR link copied from a conversation comment, ending in `#issuecomment-ID`, also works; only the PR number is read. The `brief` subcommand is optional.
 
 ```sh
 ./oss-triage-checks 'litestar-org/polyfactory#945' --json
