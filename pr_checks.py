@@ -1319,6 +1319,8 @@ def review_delta(before, after):
         action = "Inspect the workflow requiring attention on the current head."
     elif new["unresolved_threads"]:
         action = "Revisit unresolved review threads on the PR."
+    elif new["mergeable"] == "CONFLICTING":
+        action = f"Resolve conflicts with {short(new['base'])} before resuming review."
     elif new["ci"] in ("WAIT", "FAIL"):
         action = "Inspect the current head’s checks on the PR."
     elif new["merge_state"] == "BLOCKED":

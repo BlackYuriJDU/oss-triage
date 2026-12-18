@@ -150,6 +150,52 @@ class ReviewDeltaTests(unittest.TestCase):
         self.assertIsNone(data["base_changed"])
         self.assertIn("target tip unknown", data["limits"]["after"])
 
+    def test_conflict_advice_follows_the_current_snapshot(self):
+        clean = brief(baseRefName="release")
+        conflict = brief(baseRefName="release", mergeable="CONFLICTING", mergeStateStatus="DIRTY")
+        for before, expected in ((conflict, 0), (clean, 2)):
+            with self.subTest(exit_code=expected):
+                code, data = self.compare(before, conflict)
+                self.assertEqual(code, expected)
+                self.assertEqual(data["recommendation"],
+                                 "Resolve conflicts with release before resuming review.")
+        for before, expected in ((conflict, 2), (clean, 0)):
+            code, data = self.compare(before, clean)
+            self.assertEqual(code, expected)
+            self.assertIn("PR conversation", data["recommendation"])
+
+    def test_conflict_advice_preserves_ci_verdict(self):
+        meta = dict(mergeable="CONFLICTING", mergeStateStatus="DIRTY")
+        for check, rollup, verdict in ((job("lint", "FAILURE"), "FAILURE", "FAIL"),
+                                       (job("lint", None, status="IN_PROGRESS"), "PENDING", "WAIT")):
+            with self.subTest(ci=verdict):
+                page = response(check, meta=meta, state=rollup)
+                with patch.object(cli, "graphql", return_value=page):
+                    current = invoke("brief", REF)[1]
+                code, data = self.compare(current, current)
+                self.assertEqual(code, 0)
+                self.assertEqual(data["current"]["ci"], verdict)
+                self.assertIn("Resolve conflicts with main", data["recommendation"])
+
+    def test_conflict_does_not_override_review_scope_or_final_state(self):
+        conflict = brief(mergeable="CONFLICTING", mergeStateStatus="DIRTY")
+        moved = dict(conflict, head=NEW)
+        code, data = self.compare(conflict, moved)
+        self.assertEqual(code, 2)
+        self.assertIn("Files changed", data["recommendation"])
+        self.assertIsNone(data["compare_url"])
+        _, data = self.compare(conflict, dict(conflict, partial=["checks"]))
+        self.assertIn("Verify the incomplete signals", data["recommendation"])
+        direct = dict(moved, head_commit={"oid": NEW, "parents": [SHA]})
+        _, data = self.compare(conflict, direct)
+        self.assertIn("new commit", data["recommendation"])
+        self.assertIsNotNone(data["compare_url"])
+        for state in ("CLOSED", "MERGED"):
+            final = dict(conflict, state=state, actions=[state])
+            code, data = self.compare(final, final)
+            self.assertEqual(code, 0)
+            self.assertIn("final disposition", data["recommendation"])
+
     def test_inconsistent_green_cannot_be_reported(self):
         before, after = old_green_only()
         code, error = self.compare(before, dict(after, ci="PASS"))
@@ -231,6 +277,7 @@ class ReviewDeltaTests(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertTrue(report["limited"])
                 self.assertIn("unknown", str(report["limits"]["before"]))
+                self.assertIn("Verify the incomplete signals", report["recommendation"])
                 current = dict(brief(NEW, **meta), head_commit={"oid": NEW, "parents": [SHA]})
                 _, report = self.compare(brief(), current)
                 self.assertTrue(report["limited"])
