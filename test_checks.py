@@ -175,6 +175,26 @@ class InterfaceTests(unittest.TestCase):
             self.assertTrue(r["query"].startswith("query "))
             self.assertNotIn("mutation", r["query"])
 
+    def test_query_help_does_not_offer_demo(self):
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout), self.assertRaises(SystemExit) as done:
+            cli.parse(["query", "--help"])
+        self.assertEqual(done.exception.code, 0)
+        self.assertIn("usage: oss-triage query [-h] [--json] target", stdout.getvalue())
+        self.assertNotIn("--demo", stdout.getvalue())
+        with patch.object(cli, "graphql", side_effect=AssertionError):
+            for args in [("query", "--demo", "example/widgets#7"),
+                         ("--demo", "query", "example/widgets#7")]:
+                with self.subTest(args=args):
+                    code, r = invoke(*args)
+                    self.assertEqual((code, r["error"]), (1, "USAGE"))
+            code, r = invoke("query", "example/widgets#7")
+            self.assertEqual((code, r["variables"]["number"]), (0, 7))
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout), self.assertRaises(SystemExit):
+            cli.parse(["brief", "--help"])
+        self.assertIn("--demo", stdout.getvalue())
+
     def test_invalid_arguments_do_not_access_network_or_echo_tokens(self):
         with patch.object(cli, "graphql", side_effect=AssertionError):
             for args in [("pr", URL.replace("github.com", "github.com.evil")),
