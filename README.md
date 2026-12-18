@@ -2,7 +2,7 @@
 
 **All 28 checks passed. Why can’t this PR merge?**
 
-[Try the browser demo](https://larryhu0217.github.io/LarryHu0217/oss-triage/) · [Run the CLI offline](#try-it-offline) · [Share a result](https://github.com/LarryHu0217/oss-triage/issues/1)
+[Try the browser demo](https://larryhu0217.github.io/LarryHu0217/oss-triage/) · [Run the CLI offline](#try-it-offline) · [Use it on your next PR](#use-it-again) · [Help improve it](#help-improve-it)
 
 [![Fictional demo queue. example/factories #81 has 28 passing checks and a merge conflict.](triage-queue.png)](https://larryhu0217.github.io/LarryHu0217/oss-triage/)
 
@@ -45,6 +45,16 @@ python3 -IB install.py
 ```
 
 This writes a standalone `~/.local/bin/oss-triage` without downloading packages or replacing an existing command. Try `~/.local/bin/oss-triage --demo` from any folder. [Choose a different directory or use the older command](USAGE.md#run-anywhere).
+
+## Use it again
+
+For a one-off check, bookmark the [browser inspector](https://larryhu0217.github.io/LarryHu0217/oss-triage/) and paste a public PR link. If you check PRs regularly, [install the CLI](#install-the-cli-in-one-line) once, then run this from any folder:
+
+```sh
+~/.local/bin/oss-triage 'owner/repo#123'
+```
+
+Replace the example with your own PR link or shorthand. Live CLI checks use your existing GitHub CLI login. Checking the same repository on different days? [Save and compare two reports](#what-changed-since-the-last-check) so you can see what changed instead of rereading the queue.
 
 ## A real PR with green checks
 
@@ -148,6 +158,12 @@ A summary cannot authorize a merge. GitHub may enforce additional rules or test 
 ## What leaves your machine
 
 Live checks send read-only GraphQL queries to GitHub through `gh`. The CLI never posts comments, reruns jobs, pushes code or sends telemetry. Repository scans compare failure annotations in memory and omit the raw messages from output. Treat private PR titles, check names and links as sensitive.
+
+## Help improve it
+
+- **Tried it?** [Share one line of feedback](https://github.com/LarryHu0217/oss-triage/issues/1) about the view you used, what you expected, and what happened. Successful runs are useful too. Leave out private links, logs, and credentials.
+- **Found a mismatch?** [Open a report](https://github.com/LarryHu0217/oss-triage/issues/new?template=incorrect-result.md) with what you expected and what the tool showed.
+- **Want to make a change?** Follow the [first PR guide](CONTRIBUTING.md#your-first-pr). Comment on the issue with your plan and wait for a maintainer to assign it to you or confirm in the thread before starting.
 
 [Command reference](USAGE.md) · [Contributing and tests](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Agent integration](integrations/oss-triage-checks/SKILL.md)
 
