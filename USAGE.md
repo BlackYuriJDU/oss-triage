@@ -158,6 +158,64 @@ https://github.com/example/widgets/compare/1111111111111111111111111111111111111
 - The demo has extra evidence. An offline producer that already knows the current commit's parents may include `"head_commit": {"oid": "<current full SHA>", "parents": ["<baseline full SHA>"]}` in the second brief. Only an exact match with one parent, unchanged base and complete signals gives a comparison link. The CLI trusts the supplied metadata and never looks up commits, computes file changes or checks link availability.
 - Exit 0 means no tracked change or coverage limit, 2 means changed or limited, and 1 means invalid or incompatible reports. No exit code certifies merge readiness.
 
+### Try it with summaries that lack ancestry
+
+Saved briefs normally have no parent evidence. This offline exercise shows the result in that case. Run it from the project root. It writes two fictional briefs for the same PR to a temporary directory, compares them and removes the directory. Only the head differs. No GitHub access or extra packages are needed.
+
+```sh
+python3 -B - <<'EOF'
+import json, os, subprocess, sys, tempfile
+
+pr = "https://github.com/example/widgets/pull/7"
+earlier = {
+    "url": pr, "demo": False, "state": "OPEN", "draft": False,
+    "head": "1" * 40, "base": "main", "base_sha": "2" * 40, "target_sha": "2" * 40,
+    "ci": "PASS", "rollup": "SUCCESS", "counts": {"PASS": 4, "FAIL": 0, "WAIT": 0, "UNKNOWN": 0},
+    "cancelled": 0, "skipped": 0, "neutral": 0, "first_failure": None,
+    "review": "APPROVED", "review_requests": 0, "change_request_commits": [],
+    "unresolved_threads": 0, "unresolved_thread_ids": [], "outdated_thread_ids": [],
+    "mergeable": "MERGEABLE", "merge_state": "CLEAN", "actions": [], "workflow_actions": [],
+}
+later = dict(earlier, head="3" * 40)  # no head_commit, so no parent evidence
+
+with tempfile.TemporaryDirectory() as tmp:
+    paths = [os.path.join(tmp, name) for name in ("before.json", "after.json")]
+    for path, brief in zip(paths, (earlier, later)):
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(brief, f)
+    cli = [sys.executable, "-IB", "pr_checks.py", "review-delta", *paths]
+    subprocess.run(cli)
+    run = subprocess.run([*cli, "--json"], capture_output=True, text=True)
+
+report = json.loads(run.stdout)
+assert run.returncode == 2, run.returncode
+assert "ancestry unknown" in report["limits"]["after"]
+assert report["url"] == pr and report["compare_url"] is None
+print("Checked: exit 2, ancestry unknown, PR link, no comparison link")
+EOF
+```
+
+Expected output
+
+```text
+Review Delta · https://github.com/example/widgets/pull/7
+Baseline     1111111111111111111111111111111111111111
+Current      3333333333333333333333333333333333333333
+Base         main @2222222 (tip 2222222)
+Scope        Head changed · changed files unknown
+Earlier CI   PASS · 4/4 passed
+Current CI   PASS · 4/4 passed
+Review       APPROVED at capture
+             Approval commit unknown
+Limited after · ancestry unknown
+Next         Re-review the full Files changed tab on the PR against the current base.
+Checked: exit 2, ancestry unknown, PR link, no comparison link
+```
+
+Compare this with the demo above. There, the second snapshot names the baseline as the sole parent, so you get a comparison link and can review only the new commit. Here, nothing links the two heads. The new head could add a commit, or it could come from a rebase or force-push that rewrote the reviewed code. The report links back to the PR and asks you to review the full change.
+
+The earlier approval does not help. A brief saves GitHub's review decision for the PR, not the commit that was approved. Both briefs say `APPROVED`, but neither input can tie that approval to `1111111` or `3333333`.
+
 ## Compare two reports
 
 For PR summaries and repository scans, `diff` compares cancellation counts when both inputs contain `cancelled`. It omits job links. Older reports still compare on their shared fields and can miss a failure changing to a cancellation.
