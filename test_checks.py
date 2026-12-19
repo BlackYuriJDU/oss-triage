@@ -188,12 +188,30 @@ class InterfaceTests(unittest.TestCase):
                 with self.subTest(args=args):
                     code, r = invoke(*args)
                     self.assertEqual((code, r["error"]), (1, "USAGE"))
+                    self.assertEqual(r["message"], "Check command arguments with oss-triage query --help.")
             code, r = invoke("query", "example/widgets#7")
             self.assertEqual((code, r["variables"]["number"]), (0, 7))
         stdout = io.StringIO()
         with contextlib.redirect_stdout(stdout), self.assertRaises(SystemExit):
             cli.parse(["brief", "--help"])
         self.assertIn("--demo", stdout.getvalue())
+
+    def test_conversation_comment_link_resolves_to_the_pr(self):
+        for target in [URL + "#issuecomment-123", URL + "/#issuecomment-123"]:
+            with self.subTest(target=target):
+                self.assertEqual(cli.resolve(target), dict(owner="example", repo="widgets", number=7))
+        with patch.object(cli, "graphql", side_effect=AssertionError):
+            code, r = invoke("query", URL + "#issuecomment-123")
+        self.assertEqual((code, r["variables"]), (0, dict(owner="example", repo="widgets", number=7)))
+        self.assertNotIn("issuecomment", json.dumps(r))
+        for target in [URL + "#issuecomment-", URL + "#issuecomment-42x", URL + "#discussion_r1",
+                       URL + "#issuecomment-0", URL + "/files#issuecomment-1",
+                       URL + "?x=1#issuecomment-1", URL + "#issuecomment-1#issuecomment-2",
+                       URL.replace("github.com", "github.com.evil") + "#issuecomment-1",
+                       "example/widgets#7#issuecomment-1"]:
+            with self.subTest(target=target), self.assertRaises(cli.Problem) as bad:
+                cli.resolve(target)
+            self.assertEqual(bad.exception.report["error"], "INVALID_PR")
 
     def test_invalid_arguments_do_not_access_network_or_echo_tokens(self):
         with patch.object(cli, "graphql", side_effect=AssertionError):
@@ -206,6 +224,27 @@ class InterfaceTests(unittest.TestCase):
                     code, r = invoke(*args)
                     self.assertEqual(code, 1)
                     self.assertNotIn("secret", json.dumps(r))
+
+    def test_invalid_subcommand_argument_points_to_its_help(self):
+        with patch.object(cli, "graphql", side_effect=AssertionError):
+            for args, hint in [(("inbox", "--demo", "--limit", "many"), "oss-triage inbox"),
+                               (("inbox", "--demo", "--limit"), "oss-triage inbox"),
+                               (("repo", "--demo", "--limit", "secret"), "oss-triage repo"),
+                               (("pr", URL, "--sha"), "oss-triage pr"),
+                               (("brief", URL, "--sha"), "oss-triage brief"),
+                               ((URL, "--sha"), "oss-triage"),
+                               (("--limit", "secret"), "oss-triage")]:
+                with self.subTest(args=args):
+                    code, r = invoke(*args)
+                    self.assertEqual((code, set(r)), (1, {"error", "message"}))
+                    self.assertEqual(r["error"], "USAGE")
+                    self.assertEqual(r["message"], f"Check command arguments with {hint} --help.")
+                    self.assertNotIn("secret", r["message"])
+                    self.assertNotIn("many", r["message"])
+            with patch.object(cli, "PROGRAM", "oss-triage-checks"):
+                code, r = invoke("inbox", "--demo", "--limit", "many")
+            self.assertEqual(r["message"],
+                             "Check command arguments with oss-triage-checks inbox --help.")
 
     def test_requests_have_fixed_host_and_graphql_variables(self):
         answer = Mock(returncode=0, stdout=json.dumps({"data": page(job())}))
