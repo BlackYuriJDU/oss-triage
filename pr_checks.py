@@ -1402,6 +1402,11 @@ def render_review_delta(data):
         changes.append("workflow runs or attempts")
     if changes:
         print("Changed      " + " · ".join(changes))
+    # A transition to either conflict signal is already visible on the Changed line.
+    conflict = {"mergeable": "CONFLICTING", "merge_state": "DIRTY"}
+    signals = {key for key, value in conflict.items() if new[key] == value}
+    if signals and signals.isdisjoint(fields):
+        print("Merge        Conflict at capture")
     if new["unresolved_threads"] and "unresolved_threads" not in fields and not data["threads"]:
         print(f"Threads      {new['unresolved_threads']} unresolved")
     for side, limits in data["limits"].items():
