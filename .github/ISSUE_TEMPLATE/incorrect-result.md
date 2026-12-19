@@ -1,6 +1,6 @@
 ---
 name: Incorrect result
-about: Report a mismatch between a CLI summary and GitHub for the same PR head, or a problem with saved reports.
+about: Report a mismatch between a CLI summary and GitHub for the same PR head.
 ---
 
 ### What did you expect to do next?
@@ -25,4 +25,4 @@ If comparing saved JSON reports, specify:
 *Fictional example:*
 > `oss-triage diff before.json after.json` (earlier report first, same head commit, base movement unknown). I expected the change from CI FAIL to PASS to appear, but the tool reported no changes.
 
-Please omit credentials, confidential repository details, raw reports, local paths, and private links.
+Please omit credentials, confidential repository details, raw logs, API responses, raw reports, local paths, and private links.
