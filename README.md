@@ -1,6 +1,6 @@
 # oss-triage
 
-**All 28 checks passed. Why can’t this PR merge?**
+**28 checks passed. Why is the PR stuck?** [Pick your next move](https://larryhu0217.github.io/LarryHu0217/oss-triage/challenge.html), then try your own public PR.
 
 [Try the browser demo](https://larryhu0217.github.io/LarryHu0217/oss-triage/) · [Run the CLI offline](#try-it-offline) · [Use it on your next PR](#use-it-again) · [Help improve it](#help-improve-it)
 
