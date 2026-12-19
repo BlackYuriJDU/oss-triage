@@ -204,6 +204,27 @@ class InterfaceTests(unittest.TestCase):
                     self.assertEqual(code, 1)
                     self.assertNotIn("secret", json.dumps(r))
 
+    def test_invalid_subcommand_argument_points_to_its_help(self):
+        with patch.object(cli, "graphql", side_effect=AssertionError):
+            for args, hint in [(("inbox", "--demo", "--limit", "many"), "oss-triage inbox"),
+                               (("inbox", "--demo", "--limit"), "oss-triage inbox"),
+                               (("repo", "--demo", "--limit", "secret"), "oss-triage repo"),
+                               (("pr", URL, "--sha"), "oss-triage pr"),
+                               (("brief", URL, "--sha"), "oss-triage brief"),
+                               ((URL, "--sha"), "oss-triage"),
+                               (("--limit", "secret"), "oss-triage")]:
+                with self.subTest(args=args):
+                    code, r = invoke(*args)
+                    self.assertEqual((code, set(r)), (1, {"error", "message"}))
+                    self.assertEqual(r["error"], "USAGE")
+                    self.assertEqual(r["message"], f"Check command arguments with {hint} --help.")
+                    self.assertNotIn("secret", r["message"])
+                    self.assertNotIn("many", r["message"])
+            with patch.object(cli, "PROGRAM", "oss-triage-checks"):
+                code, r = invoke("inbox", "--demo", "--limit", "many")
+            self.assertEqual(r["message"],
+                             "Check command arguments with oss-triage-checks inbox --help.")
+
     def test_requests_have_fixed_host_and_graphql_variables(self):
         answer = Mock(returncode=0, stdout=json.dumps({"data": page(job())}))
         with patch.object(cli.subprocess, "run", return_value=answer) as run:
