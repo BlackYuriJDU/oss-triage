@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.14.0
+
+- Run `oss-triage inbox` to group your open PRs across repositories by next step. Live scans use the current GitHub CLI account and can include private repositories.
+- Compare two saved PR summaries offline with `oss-triage review-delta before.json after.json`. See changes in commits, review threads, merge status and CI rollups. Review Delta can recommend resolving a current conflict. When ancestry is unknown, it points you to the full PR.
+- Spot workflows that need attention alongside passing checks. PR summaries can now exit 2 with `CHECK_WORKFLOW` or `VERIFY_WORKFLOWS` even when all visible jobs pass.
+- Paste a PR conversation link ending in `#issuecomment-ID`. See which command’s help to open, how many PRs a limited scan omitted and when `pr --all` will reveal hidden passing checks.
+- Reject saved CI reports whose matrix counts disagree with the jobs in `diff`. Older reports that omit these counts still work.
+- Reject an empty `--bin-dir`, name missing release inputs and check both output files for conflicts before creating the ZIP or checksum.
+- Try the offline example for unknown commit ancestry in USAGE.md and find new guidance for returning to a PR, sharing a decision and contributing.
+
 ## 0.13.0
 
 - Install a standalone `oss-triage` command on macOS or Linux with `python3 -IB install.py`. The installer uses only local files and refuses to replace an existing command. The legacy Make target keeps its original name and destination.
