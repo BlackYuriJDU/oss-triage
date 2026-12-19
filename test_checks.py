@@ -175,6 +175,23 @@ class InterfaceTests(unittest.TestCase):
             self.assertTrue(r["query"].startswith("query "))
             self.assertNotIn("mutation", r["query"])
 
+    def test_conversation_comment_link_resolves_to_the_pr(self):
+        for target in [URL + "#issuecomment-123", URL + "/#issuecomment-123"]:
+            with self.subTest(target=target):
+                self.assertEqual(cli.resolve(target), dict(owner="example", repo="widgets", number=7))
+        with patch.object(cli, "graphql", side_effect=AssertionError):
+            code, r = invoke("query", URL + "#issuecomment-123")
+        self.assertEqual((code, r["variables"]), (0, dict(owner="example", repo="widgets", number=7)))
+        self.assertNotIn("issuecomment", json.dumps(r))
+        for target in [URL + "#issuecomment-", URL + "#issuecomment-42x", URL + "#discussion_r1",
+                       URL + "#issuecomment-0", URL + "/files#issuecomment-1",
+                       URL + "?x=1#issuecomment-1", URL + "#issuecomment-1#issuecomment-2",
+                       URL.replace("github.com", "github.com.evil") + "#issuecomment-1",
+                       "example/widgets#7#issuecomment-1"]:
+            with self.subTest(target=target), self.assertRaises(cli.Problem) as bad:
+                cli.resolve(target)
+            self.assertEqual(bad.exception.report["error"], "INVALID_PR")
+
     def test_invalid_arguments_do_not_access_network_or_echo_tokens(self):
         with patch.object(cli, "graphql", side_effect=AssertionError):
             for args in [("pr", URL.replace("github.com", "github.com.evil")),

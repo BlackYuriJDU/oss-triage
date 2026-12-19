@@ -136,8 +136,11 @@ def printable(value):
 
 
 def resolve(target):
+    # A copied conversation link may end in #issuecomment-ID. Only the PR number is used.
     match = (re.fullmatch(r"https://github\.com/" + REPO + "/pull/" + NUMBER
                           + r"(?:/(?:checks|files|commits))?/?", target)
+             or re.fullmatch(r"https://github\.com/" + REPO + "/pull/" + NUMBER
+                             + r"/?#issuecomment-[1-9][0-9]{0,19}", target)
              or re.fullmatch(REPO + "#" + NUMBER, target))
     if not match or match[1].split("/")[1] in (".", "..") or int(match[2]) > 2147483647:
         raise Problem("INVALID_PR", "Use a github.com pull request URL or OWNER/REPO#NUMBER.")
@@ -1322,6 +1325,8 @@ def review_delta(before, after):
         action = "Inspect the workflow requiring attention on the current head."
     elif new["unresolved_threads"]:
         action = "Revisit unresolved review threads on the PR."
+    elif new["mergeable"] == "CONFLICTING":
+        action = f"Resolve conflicts with {short(new['base'])} before resuming review."
     elif new["ci"] in ("WAIT", "FAIL"):
         action = "Inspect the current head’s checks on the PR."
     elif new["merge_state"] == "BLOCKED":
@@ -1350,7 +1355,9 @@ def render_review_delta(data):
     def checks(s):
         total = sum(s["counts"].values())
         summary = f"{s['counts']['PASS']}/{total} passed" if total else "no checks reported"
-        if s["ci"] != "PASS" and total and s["counts"]["PASS"] == total:
+        # Distinct rollups such as ERROR and FAILURE can share one CI verdict.
+        hidden_change = old["ci"] == new["ci"] and "rollup" in data["changed_fields"]
+        if hidden_change or (s["ci"] != "PASS" and total and s["counts"]["PASS"] == total):
             summary += " · rollup " + short(s["rollup"] or "unknown")
         return f"{s['ci']} · {summary}"
 
