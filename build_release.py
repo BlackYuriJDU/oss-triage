@@ -50,6 +50,9 @@ def archive_bytes():
     with ZipFile(output, "w", compression=ZIP_STORED) as archive:
         for name in FILES:
             src = ROOT / name
+            if not src.exists() and not src.is_symlink():
+                raise SystemExit(f"Missing release input {name}. Restore it from a clean "
+                                 "checkout, or remove it from FILES in build_release.py.")
             if src.resolve() != src or not src.is_file():
                 raise ValueError(f"Expected a regular source file at {name}")
             info = ZipInfo(f"{NAME}/{name}", date_time=(1980, 1, 1, 0, 0, 0))
