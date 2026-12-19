@@ -1322,6 +1322,8 @@ def review_delta(before, after):
         action = "Inspect the workflow requiring attention on the current head."
     elif new["unresolved_threads"]:
         action = "Revisit unresolved review threads on the PR."
+    elif new["mergeable"] == "CONFLICTING":
+        action = f"Resolve conflicts with {short(new['base'])} before resuming review."
     elif new["ci"] in ("WAIT", "FAIL"):
         action = "Inspect the current head’s checks on the PR."
     elif new["merge_state"] == "BLOCKED":
@@ -1350,7 +1352,9 @@ def render_review_delta(data):
     def checks(s):
         total = sum(s["counts"].values())
         summary = f"{s['counts']['PASS']}/{total} passed" if total else "no checks reported"
-        if s["ci"] != "PASS" and total and s["counts"]["PASS"] == total:
+        # Distinct rollups such as ERROR and FAILURE can share one CI verdict.
+        hidden_change = old["ci"] == new["ci"] and "rollup" in data["changed_fields"]
+        if hidden_change or (s["ci"] != "PASS" and total and s["counts"]["PASS"] == total):
             summary += " · rollup " + short(s["rollup"] or "unknown")
         return f"{s['ci']} · {summary}"
 
