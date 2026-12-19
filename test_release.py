@@ -171,7 +171,7 @@ class ReleaseOutputTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        root = Path(folder.name)
+        root = Path(folder.name).resolve()
         self.dist = root / "dist"
         self.dist.mkdir()
         self.archive = self.dist / (build_release.NAME + ".zip")
