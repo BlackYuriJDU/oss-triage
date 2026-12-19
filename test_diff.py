@@ -481,6 +481,39 @@ class ChangeTests(unittest.TestCase):
         self.assertIn("4 more job changes", text.getvalue())
         self.assertEqual(text.getvalue().count("CheckRun extra-"), 8)
 
+    def test_matrix_group_counts_match_actual_jobs_on_either_side(self):
+        _, report = invoke("pr", "--demo", "--expect-prefix", "test", "3")
+        group, = report["groups"]
+        self.assertEqual((group["matched"], group["distinct"]), (4, 4))
+        # Four real matches for a request of three is valid evidence.
+        self.assertEqual(self.compare(report, report)[0], 0)
+        legacy = dict(prefix="test", expected=3)
+        for counts in ({}, {"matched": 4}, {"distinct": 4}):
+            older = dict(report, groups=[dict(legacy, **counts)])
+            self.assertEqual(self.compare(older, report)[0], 0)
+        for counts in ({"matched": 77, "distinct": 77}, {"matched": 3}, {"distinct": 3},
+                       {"matched": 4.0}, {"distinct": None}):
+            bad = dict(report, groups=[dict(legacy, **counts)])
+            for before, after in ((bad, report), (report, bad), (bad, bad)):
+                with self.subTest(counts=counts, bad_before=before is bad, bad_after=after is bad):
+                    code, data = self.compare(before, after)
+                    self.assertEqual((code, data.get("error")), (1, "INVALID_REPORT"))
+
+    def test_matrix_counts_include_duplicate_jobs_but_only_distinct_matching_names(self):
+        _, report = invoke("pr", "--demo", "--expect-prefix", "test (", "3",
+                           "--expect-prefix", "Test (", "1")
+        first, second = report["jobs"][:2]
+        second["name"] = first["name"]
+        group, empty = report["groups"]
+        group["distinct"] = 2
+        self.assertEqual((group["matched"], empty["matched"], empty["distinct"]), (3, 0, 0))
+        self.assertEqual(self.compare(report, report)[0], 0)
+        for counts in ({"matched": 2}, {"distinct": 3}):
+            bad = dict(report, groups=[dict(group, **counts), empty])
+            self.assertEqual(self.compare(report, bad)[0], 1)
+        bad = dict(report, groups=[group, dict(empty, matched=False)])
+        self.assertEqual(self.compare(bad, report)[0], 1)
+
     def test_job_flags_and_expected_prefix_count_are_compared(self):
         _, a = invoke("pr", "--demo")
         _, b = invoke("pr", "--demo", "--expect-prefix", "test (3.9,", "3", "--require", "test_success")

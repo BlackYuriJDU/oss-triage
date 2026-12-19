@@ -1073,9 +1073,16 @@ def job_signals(item):
     validate(isinstance(item["groups"], list))
     groups = []
     for group in item["groups"]:
-        validate(printable(group["prefix"]) and natural(group["expected"]) and
-                 1 <= group["expected"] <= 1000)
-        groups.append([group["prefix"], group["expected"]])
+        prefix, expected = group["prefix"], group["expected"]
+        validate(printable(prefix) and natural(expected) and 1 <= expected <= 1000)
+        # Older reports may omit derived counts. The requested size can legitimately differ.
+        if "matched" in group or "distinct" in group:
+            names = [job["name"] for job in jobs if job["name"].startswith(prefix)]
+            if "matched" in group:
+                validate(natural(group["matched"]) and group["matched"] == len(names))
+            if "distinct" in group:
+                validate(natural(group["distinct"]) and group["distinct"] == len(set(names)))
+        groups.append([prefix, expected])
     fields = dict(ci=item["decision"], rollup=item["rollup"], counts=item["counts"],
                   required=sorted(required), expected_groups=sorted(groups))
     return fields, by_name
