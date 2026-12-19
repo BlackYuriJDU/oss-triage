@@ -1546,9 +1546,10 @@ def render_diff(data):
 
 
 def parse(argv):
-    common = Parser(add_help=False, allow_abbrev=False)
-    common.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
-                        help="write a machine-readable report")
+    json_only = Parser(add_help=False, allow_abbrev=False)
+    json_only.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
+                           help="write a machine-readable report")
+    common = Parser(add_help=False, allow_abbrev=False, parents=[json_only])
     common.add_argument("--demo", action="store_true", default=argparse.SUPPRESS,
                         help="use the built-in offline example")
     parser = Parser(prog=PROGRAM, parents=[common], allow_abbrev=False,
@@ -1557,8 +1558,8 @@ def parse(argv):
     parser.add_argument("--version", action="version", version="%(prog)s " + VERSION)
     commands = parser.add_subparsers(required=True, dest="command")
 
-    def command(name, description):
-        sub = commands.add_parser(name, parents=[common], allow_abbrev=False,
+    def command(name, description, parent=common):
+        sub = commands.add_parser(name, parents=[parent], allow_abbrev=False,
                                   help=description, description=description)
         sub.hint = f"{PROGRAM} {name}"
         return sub
@@ -1577,7 +1578,11 @@ def parse(argv):
         diff.epilog = "Exit 0 unchanged, 1 invalid input, 2 changes or incomplete coverage."
         diff.add_argument("before", nargs="?", help="earlier report")
         diff.add_argument("after", nargs="?", help="later report")
-    query = command("query", "Print the fixed read-only GraphQL query and variables offline.")
+    query = command("query", "Print the fixed read-only GraphQL query and variables offline.",
+                    parent=json_only)
+    # Recognize --demo only to reject it with the same query help hint in either position.
+    query.add_argument("--demo", action="store_true", default=argparse.SUPPRESS,
+                       help=argparse.SUPPRESS)
     query.add_argument("target", help="PR URL or OWNER/REPO#NUMBER")
     brief = command("brief", "One-line PR triage. The command name is optional.")
     pr = command("pr", "Read CI only. Use --sha and repeat --require NAME.")

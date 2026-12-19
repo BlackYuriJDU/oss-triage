@@ -175,6 +175,27 @@ class InterfaceTests(unittest.TestCase):
             self.assertTrue(r["query"].startswith("query "))
             self.assertNotIn("mutation", r["query"])
 
+    def test_query_help_does_not_offer_demo(self):
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout), self.assertRaises(SystemExit) as done:
+            cli.parse(["query", "--help"])
+        self.assertEqual(done.exception.code, 0)
+        self.assertIn("usage: oss-triage query [-h] [--json] target", stdout.getvalue())
+        self.assertNotIn("--demo", stdout.getvalue())
+        with patch.object(cli, "graphql", side_effect=AssertionError):
+            for args in [("query", "--demo", "example/widgets#7"),
+                         ("--demo", "query", "example/widgets#7")]:
+                with self.subTest(args=args):
+                    code, r = invoke(*args)
+                    self.assertEqual((code, r["error"]), (1, "USAGE"))
+                    self.assertEqual(r["message"], "Check command arguments with oss-triage query --help.")
+            code, r = invoke("query", "example/widgets#7")
+            self.assertEqual((code, r["variables"]["number"]), (0, 7))
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout), self.assertRaises(SystemExit):
+            cli.parse(["brief", "--help"])
+        self.assertIn("--demo", stdout.getvalue())
+
     def test_conversation_comment_link_resolves_to_the_pr(self):
         for target in [URL + "#issuecomment-123", URL + "/#issuecomment-123"]:
             with self.subTest(target=target):
