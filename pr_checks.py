@@ -943,9 +943,12 @@ def inbox_report(limit, demo=False):
 
 def render_inbox(data):
     prefix = "[DEMO] " if data["demo"] else ""
-    print(f"{prefix}@{data['viewer']} | {data['scanned']}/{data['total']} open PRs")
+    pull_requests = "PR" if data["total"] == 1 else "PRs"
+    print(f"{prefix}@{data['viewer']} | {data['scanned']}/{data['total']} open {pull_requests}")
     if data["truncated"]:
-        print(f"Limited scan. {data['total'] - data['scanned']} open PRs outside this scan.")
+        omitted = data["total"] - data["scanned"]
+        omitted_pull_requests = "PR" if omitted == 1 else "PRs"
+        print(f"Limited scan. {omitted} open {omitted_pull_requests} outside this scan.")
     for key, label in INBOX_GROUPS.items():
         group = data["groups"][key]
         if not group:

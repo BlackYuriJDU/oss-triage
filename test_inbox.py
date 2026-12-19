@@ -132,6 +132,24 @@ class InboxTests(unittest.TestCase):
             self.assertNotIn("annotations", call.args[0])
             self.assertNotIn("mutation", call.args[0])
 
+    def test_singular_pr_wording_for_one_total_or_omitted(self):
+        cases = [
+            (1, 1, False, "@dev | 1/1 open PR\n"),
+            (3, 4, True, "@dev | 3/4 open PRs\n"
+                         "Limited scan. 1 open PR outside this scan.\n"),
+            (2, 4, True, "@dev | 2/4 open PRs\n"
+                         "Limited scan. 2 open PRs outside this scan.\n"),
+        ]
+        for scanned, total, truncated, expected in cases:
+            with self.subTest(scanned=scanned, total=total):
+                data = dict(viewer="dev", demo=False, scanned=scanned, total=total,
+                            truncated=truncated,
+                            groups={name: [] for name in cli.INBOX_GROUPS})
+                text = io.StringIO()
+                with contextlib.redirect_stdout(text):
+                    cli.render_inbox(data)
+                self.assertEqual(text.getvalue(), expected)
+
     def test_demo_and_invalid_requests_are_offline(self):
         with patch.object(cli, "graphql", side_effect=AssertionError("must stay offline")):
             code, report = invoke("inbox", "--demo")
