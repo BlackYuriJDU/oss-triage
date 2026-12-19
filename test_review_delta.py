@@ -218,6 +218,32 @@ class ReviewDeltaTests(unittest.TestCase):
         self.assertIn("1 open thread became outdated", text)
         self.assertNotIn("private-thread", text)
 
+    def test_unchanged_conflict_is_visible_once_with_passing_checks(self):
+        current = brief(mergeable="CONFLICTING", mergeStateStatus="DIRTY")
+        code, text = self.compare(current, current, text=True)
+        self.assertEqual(code, 0)
+        self.assertEqual(text.count("Merge        Conflict at capture"), 1)
+        self.assertNotIn("Changed", text)
+
+    def test_either_conflict_signal_is_enough(self):
+        for meta in (dict(mergeable="CONFLICTING", mergeStateStatus="UNKNOWN"),
+                     dict(mergeable="UNKNOWN", mergeStateStatus="DIRTY")):
+            with self.subTest(meta=meta):
+                current = brief(**meta)
+                _, text = self.compare(current, current, text=True)
+                self.assertIn("Merge        Conflict at capture", text)
+
+    def test_conflict_transitions_need_no_extra_status_line(self):
+        clean = brief()
+        conflict = brief(mergeable="CONFLICTING", mergeStateStatus="DIRTY")
+        for before, after, transition in ((clean, conflict, "mergeable → conflicting"),
+                                          (conflict, clean, "conflicting → mergeable")):
+            with self.subTest(transition=transition):
+                code, text = self.compare(before, after, text=True)
+                self.assertEqual(code, 2)
+                self.assertIn(transition, text)
+                self.assertNotIn("Conflict at capture", text)
+
     def test_merge_block_is_visible_without_guessing_a_cause(self):
         old = brief()
         new = dict(old, merge_state="BLOCKED", actions=["MERGE_BLOCKED"])
@@ -273,6 +299,8 @@ class ReviewDeltaTests(unittest.TestCase):
         for meta in (dict(mergeable="UNKNOWN"), dict(mergeStateStatus="UNKNOWN")):
             with self.subTest(meta=meta):
                 old = brief(**meta)
+                _, text = self.compare(old, old, text=True)
+                self.assertNotIn("Conflict at capture", text)
                 code, report = self.compare(old, old)
                 self.assertEqual(code, 2)
                 self.assertTrue(report["limited"])
