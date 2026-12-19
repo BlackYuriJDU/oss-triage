@@ -33,3 +33,11 @@ The [review](https://github.com/httpie/cli/pull/2020#issuecomment-7681693621) co
 A passing check can't answer that. In the original test, returning the requested ranges unchanged gave the expected result. Changing both adjacent lines, including `y = 2` to `y = 20`, makes the difference visible. Selecting line 2 now has to include line 1.
 
 Compare the [suggested test](https://github.com/psf/black/pull/5823#issuecomment-7681913138) with the [updated expectation](https://github.com/psf/black/commit/78b89b0581d1dd662542ffed3a360ff8f94e2895). The first range expands from `(2, 2)` to `(1, 2)`. As in the Prometheus example, the public diff shows a matching change without establishing what prompted it.
+
+## Did oss-triage suggest the wrong next step?
+
+If you tried it on a real PR, one sentence in [the feedback thread](https://github.com/LarryHu0217/oss-triage/issues/1) is enough. Which view did you use, what did you expect to do next, what did the tool suggest, and what happened? If you didn't act on it, just say so.
+
+Fictional example: “In Review Delta, I expected to recheck approval after the head changed. The tool suggested waiting on CI instead. I checked GitHub and found the approval was for the previous commit.”
+
+For private work, describe only what you're allowed to share. Leave out names, links, commit SHAs, and logs.

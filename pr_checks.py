@@ -123,8 +123,11 @@ class Problem(Exception):
 
 
 class Parser(argparse.ArgumentParser):
+    # Fixed text such as "oss-triage inbox", never built from the arguments.
+    hint = None
+
     def error(self, message):
-        raise Problem("USAGE", f"Check command arguments with {PROGRAM} --help.")
+        raise Problem("USAGE", f"Check command arguments with {self.hint or PROGRAM} --help.")
 
 
 def printable(value):
@@ -133,8 +136,11 @@ def printable(value):
 
 
 def resolve(target):
+    # A copied conversation link may end in #issuecomment-ID. Only the PR number is used.
     match = (re.fullmatch(r"https://github\.com/" + REPO + "/pull/" + NUMBER
                           + r"(?:/(?:checks|files|commits))?/?", target)
+             or re.fullmatch(r"https://github\.com/" + REPO + "/pull/" + NUMBER
+                             + r"/?#issuecomment-[1-9][0-9]{0,19}", target)
              or re.fullmatch(REPO + "#" + NUMBER, target))
     if not match or match[1].split("/")[1] in (".", "..") or int(match[2]) > 2147483647:
         raise Problem("INVALID_PR", "Use a github.com pull request URL or OWNER/REPO#NUMBER.")
@@ -1067,9 +1073,16 @@ def job_signals(item):
     validate(isinstance(item["groups"], list))
     groups = []
     for group in item["groups"]:
-        validate(printable(group["prefix"]) and natural(group["expected"]) and
-                 1 <= group["expected"] <= 1000)
-        groups.append([group["prefix"], group["expected"]])
+        prefix, expected = group["prefix"], group["expected"]
+        validate(printable(prefix) and natural(expected) and 1 <= expected <= 1000)
+        # Older reports may omit derived counts. The requested size can legitimately differ.
+        if "matched" in group or "distinct" in group:
+            names = [job["name"] for job in jobs if job["name"].startswith(prefix)]
+            if "matched" in group:
+                validate(natural(group["matched"]) and group["matched"] == len(names))
+            if "distinct" in group:
+                validate(natural(group["distinct"]) and group["distinct"] == len(set(names)))
+        groups.append([prefix, expected])
     fields = dict(ci=item["decision"], rollup=item["rollup"], counts=item["counts"],
                   required=sorted(required), expected_groups=sorted(groups))
     return fields, by_name
@@ -1319,6 +1332,8 @@ def review_delta(before, after):
         action = "Inspect the workflow requiring attention on the current head."
     elif new["unresolved_threads"]:
         action = "Revisit unresolved review threads on the PR."
+    elif new["mergeable"] == "CONFLICTING":
+        action = f"Resolve conflicts with {short(new['base'])} before resuming review."
     elif new["ci"] in ("WAIT", "FAIL"):
         action = "Inspect the current head’s checks on the PR."
     elif new["merge_state"] == "BLOCKED":
@@ -1347,7 +1362,9 @@ def render_review_delta(data):
     def checks(s):
         total = sum(s["counts"].values())
         summary = f"{s['counts']['PASS']}/{total} passed" if total else "no checks reported"
-        if s["ci"] != "PASS" and total and s["counts"]["PASS"] == total:
+        # Distinct rollups such as ERROR and FAILURE can share one CI verdict.
+        hidden_change = old["ci"] == new["ci"] and "rollup" in data["changed_fields"]
+        if hidden_change or (s["ci"] != "PASS" and total and s["counts"]["PASS"] == total):
             summary += " · rollup " + short(s["rollup"] or "unknown")
         return f"{s['ci']} · {summary}"
 
@@ -1536,9 +1553,10 @@ def render_diff(data):
 
 
 def parse(argv):
-    common = Parser(add_help=False, allow_abbrev=False)
-    common.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
-                        help="write a machine-readable report")
+    json_only = Parser(add_help=False, allow_abbrev=False)
+    json_only.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
+                           help="write a machine-readable report")
+    common = Parser(add_help=False, allow_abbrev=False, parents=[json_only])
     common.add_argument("--demo", action="store_true", default=argparse.SUPPRESS,
                         help="use the built-in offline example")
     parser = Parser(prog=PROGRAM, parents=[common], allow_abbrev=False,
@@ -1547,9 +1565,11 @@ def parse(argv):
     parser.add_argument("--version", action="version", version="%(prog)s " + VERSION)
     commands = parser.add_subparsers(required=True, dest="command")
 
-    def command(name, description):
-        return commands.add_parser(name, parents=[common], allow_abbrev=False,
-                                   help=description, description=description)
+    def command(name, description, parent=common):
+        sub = commands.add_parser(name, parents=[parent], allow_abbrev=False,
+                                  help=description, description=description)
+        sub.hint = f"{PROGRAM} {name}"
+        return sub
 
     command("doctor", "Check the runtime and gh login, or try --demo offline.")
     inbox = command("inbox", "Triage your open PRs across repositories, grouped by next step.")
@@ -1565,7 +1585,11 @@ def parse(argv):
         diff.epilog = "Exit 0 unchanged, 1 invalid input, 2 changes or incomplete coverage."
         diff.add_argument("before", nargs="?", help="earlier report")
         diff.add_argument("after", nargs="?", help="later report")
-    query = command("query", "Print the fixed read-only GraphQL query and variables offline.")
+    query = command("query", "Print the fixed read-only GraphQL query and variables offline.",
+                    parent=json_only)
+    # Recognize --demo only to reject it with the same query help hint in either position.
+    query.add_argument("--demo", action="store_true", default=argparse.SUPPRESS,
+                       help=argparse.SUPPRESS)
     query.add_argument("target", help="PR URL or OWNER/REPO#NUMBER")
     brief = command("brief", "One-line PR triage. The command name is optional.")
     pr = command("pr", "Read CI only. Use --sha and repeat --require NAME.")
@@ -1581,6 +1605,8 @@ def parse(argv):
     first = next((a for a in argv if a not in ("--json", "--demo")), None)
     if first not in ("pr", "repo", "inbox", "diff", "review-delta", "doctor", "brief", "query",
                      "--help", "-h", "--version"):
+        # The command name was not typed, so keep the general hint.
+        brief.hint = None
         argv = ["brief", *argv]
     args = parser.parse_args(argv)
     args.demo = getattr(args, "demo", False)
@@ -1598,7 +1624,7 @@ def parse(argv):
             raise Problem("USAGE", f"Use {args.command} BEFORE AFTER or {args.command} --demo. "
                           "Only one input may be -.")
     if args.command == "query" and args.demo:
-        parser.error("query needs a real target")
+        query.error("query needs a real target")
     if args.command in ("pr", "brief"):
         if bool(args.target) == args.demo or (args.demo and args.sha is not None):
             raise Problem("USAGE", "Give a PR target, or use --demo without a target or SHA.")
