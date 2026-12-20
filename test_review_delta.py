@@ -326,6 +326,31 @@ class ReviewDeltaTests(unittest.TestCase):
         self.assertIn("wait 1 → 0", text)
         self.assertNotIn("Changed      ", self.compare(after, after, text=True)[1])
 
+    def test_demo_brief_has_workflow_evidence_and_a_conflict(self):
+        status, sample = invoke("brief", "--demo")
+        self.assertEqual(status, 2)
+        code, data = self.compare(sample, sample)
+        self.assertEqual(code, 0)
+        self.assertFalse(data["limited"])
+        self.assertIn("Resolve conflicts with main", data["recommendation"])
+        for side in ("baseline", "current"):
+            self.assertIs(data[side]["workflow_action_required"], False)
+
+        missing = dict(sample)
+        del missing["workflow_actions"]
+        code, data = self.compare(missing, missing)
+        self.assertEqual(code, 2)
+        for side in ("before", "after"):
+            self.assertIn("workflow evidence unavailable", data["limits"][side])
+
+    def test_queue_and_inbox_demos_have_no_pending_workflow_actions(self):
+        queue = cli.demo_queue(4)
+        inbox = cli.inbox_report(4, demo=True)
+        for items in (queue["items"], [item for group in inbox["groups"].values() for item in group]):
+            self.assertEqual(len(items), 4)
+            for item in items:
+                self.assertEqual(item["workflow_actions"], [])
+
     def test_demo_matches_documented_example(self):
         output = io.StringIO()
         with contextlib.redirect_stdout(output):

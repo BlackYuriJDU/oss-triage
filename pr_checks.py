@@ -592,7 +592,8 @@ def demo_snapshot(brief=False):
         context = dict(base="main", base_sha="2" * 40, target_sha="2" * 40, state="OPEN", draft=False,
                        mergeable="CONFLICTING", merge_state="DIRTY", review="REVIEW_REQUIRED",
                        review_requests=1, unresolved_threads=0, unresolved_thread_ids=[],
-                       unresolved_thread_urls={}, outdated_thread_ids=[], change_request_commits=[])
+                       unresolved_thread_urls={}, outdated_thread_ids=[], change_request_commits=[],
+                       workflow_actions=[])
     return ("https://github.com/example/widgets/pull/7", "1" * 40,
             "SUCCESS" if brief else "FAILURE", nodes), context
 
@@ -1447,7 +1448,7 @@ def render_review_delta(data):
 def example_review_delta():
     source, context = demo_snapshot(brief=True)
     context.update(mergeable="MERGEABLE", merge_state="CLEAN", review="APPROVED",
-                   review_requests=0, workflow_actions=[])
+                   review_requests=0)
     first = brief_report(report(source, set(), True, []), context)
     head = "3" * 40
     second = dict(first, head=head, head_commit=dict(oid=head, parents=[first["head"]]))
