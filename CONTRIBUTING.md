@@ -10,7 +10,13 @@ Start with a case where a contributor would make a different decision after seei
 4. Keep the change focused. Run the [offline tests](#run-the-tests), then open a PR against `main`. Link the issue and include your test command or a short before/after example. No GitHub token is needed for tests.
 5. If GitHub Actions needs maintainer approval for your fork, the tests haven't run yet. You don't need to push another commit to start them.
 
-You can also [share feedback from the demo](https://github.com/LarryHu0217/oss-triage/issues/1) or confirm an existing report without opening a PR.
+You can help without installing the CLI or opening a PR. Before opening the [browser inspector](https://larryhu0217.github.io/LarryHu0217/oss-triage/), choose what you would do next on a public PR. Paste its link, select **Inspect**, and compare the first **Next steps** suggestion with GitHub for the same commit.
+
+If you're comfortable sharing publicly, select **Share feedback on GitHub** or reply in [issue #1](https://github.com/LarryHu0217/oss-triage/issues/1). You can use this one-line example:
+
+> On [safe public PR link], I planned to ___. The inspector suggested ___. I decided to ___ because ___.
+
+Sharing is optional; wrong or missing suggestions are useful feedback too. Leave out private details, credentials, and logs. You can still share feedback from the demo or confirm an existing report in issue #1 without opening a PR.
 
 ## Reproduce a misleading result
 
