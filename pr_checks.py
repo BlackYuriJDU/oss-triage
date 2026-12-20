@@ -1070,6 +1070,10 @@ def job_signals(item):
     jobs = item["jobs"]
     by_name = job_map(jobs)
     validate(isinstance(item["missing"], list) and all(printable(n) for n in item["missing"]))
+    passing = item["decision"] == "PASS"
+    if passing:
+        validate(jobs and not item["missing"] and verdict(item["rollup"]) == "PASS")
+        validate(all(job["decision"] == verdict(job["result"]) == "PASS" for job in jobs))
     required = set(item["missing"]) | {job["name"] for job in jobs if job["required"]}
     validate(Counter(job["decision"] for job in jobs) ==
              Counter({k: v for k, v in item["counts"].items() if v}))
@@ -1078,13 +1082,16 @@ def job_signals(item):
     for group in item["groups"]:
         prefix, expected = group["prefix"], group["expected"]
         validate(printable(prefix) and natural(expected) and 1 <= expected <= 1000)
-        # Older reports may omit derived counts. The requested size can legitimately differ.
-        if "matched" in group or "distinct" in group:
+        # Even older reports without derived counts must satisfy each group to pass.
+        if passing or "matched" in group or "distinct" in group:
             names = [job["name"] for job in jobs if job["name"].startswith(prefix)]
+            distinct = len(set(names))
+            if passing:
+                validate(len(names) == distinct == expected)
             if "matched" in group:
                 validate(natural(group["matched"]) and group["matched"] == len(names))
             if "distinct" in group:
-                validate(natural(group["distinct"]) and group["distinct"] == len(set(names)))
+                validate(natural(group["distinct"]) and group["distinct"] == distinct)
         groups.append([prefix, expected])
     fields = dict(ci=item["decision"], rollup=item["rollup"], counts=item["counts"],
                   required=sorted(required), expected_groups=sorted(groups))
