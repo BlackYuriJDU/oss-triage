@@ -70,6 +70,8 @@ If the suite list is incomplete or the association is ambiguous, the CLI withhol
 
 The JSON field `workflow_actions` lists the matching runs as objects with `url` and `attempt`. Text shows the first link and the count of any others. An empty list means there is no recommendation. A null value means the evidence is incomplete. CI with no rollup stays `UNKNOWN` and the summary exits 2. In the queue, a run that needs attention takes priority over finishing a draft. Review feedback remains actionable alongside the run.
 
+The brief, queue and inbox demos use `"workflow_actions": []`. Save two copies of `brief --demo --json` as `before.json` and `after.json`. Then `review-delta before.json after.json` exits 0 because the snapshots are unchanged and have no coverage limits. The sample PR still has a merge conflict, so the brief itself exits 2.
+
 After someone acts, use the CI-only command to verify the **current** head and the jobs expected by that project. For example, these two projects used different job names in the December 13, 2026 snapshot. Replace the example PR and SHA with the ones you want to check. Review the current matrix before reusing these requirements.
 
 ```sh
