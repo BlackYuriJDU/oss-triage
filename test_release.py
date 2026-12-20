@@ -147,15 +147,29 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(bool(path.external_attr >> 16 & 0o111),
                                  relative in {"oss-triage", "oss-triage-checks"})
             for name in ("LICENSE", "pr_checks.py", "README.md", "build_release.py", "test_queue.py",
-                         "install.py", "test_install.py", "triage-queue.png", "CASES.md"):
+                         "test_inbox.py", "test_review_delta.py", "install.py", "test_install.py",
+                         "triage-queue.png", "CASES.md"):
                 self.assertIn(prefix + name, files)
             with tempfile.TemporaryDirectory() as folder:
                 archive.extractall(folder)
-                result = subprocess.run([sys.executable, "-IB", "pr_checks.py", "--demo", "--json"],
-                                        cwd=Path(folder) / build_release.NAME,
-                                        capture_output=True, timeout=10)
-                self.assertEqual(result.returncode, 2)
-                self.assertIn("RESOLVE_CONFLICT", json.loads(result.stdout)["actions"])
+
+                def run_demo(*args):
+                    result = subprocess.run(
+                        [sys.executable, "-IB", "pr_checks.py", *args, "--demo", "--json"],
+                        cwd=Path(folder) / build_release.NAME, capture_output=True, timeout=10)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    return json.loads(result.stdout)
+
+                self.assertIn("RESOLVE_CONFLICT", run_demo()["actions"])
+                inbox = run_demo("inbox")
+                self.assertEqual((inbox["scanned"], inbox["total"]), (4, 4))
+                self.assertFalse(inbox["truncated"])
+                self.assertEqual({name: len(items) for name, items in inbox["groups"].items()},
+                                 {"author": 1, "draft": 0, "investigate": 2, "maintainer": 0, "waiting": 1})
+
+                delta = run_demo("review-delta")
+                self.assertEqual(delta["mode"], "review-delta")
+                self.assertNotEqual(delta["baseline"]["head"], delta["current"]["head"])
 
     def test_build_preserves_existing_different_artifacts(self):
         with tempfile.TemporaryDirectory() as folder:
