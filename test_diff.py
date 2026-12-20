@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import pr_checks as cli
 from test_brief import threads
-from test_checks import invoke, job
+from test_checks import SHA, URL, invoke, job
 from test_queue import pull
 
 
@@ -412,6 +412,50 @@ class ChangeTests(unittest.TestCase):
         job, = data["changes"][0]["jobs"]
         self.assertEqual(job["kind"], "StatusContext")
         self.assertTrue(job["ids_changed"])
+
+    def test_false_pass_is_invalid_on_either_side_without_job_details(self):
+        _, demo = invoke("pr", "--demo")
+        self.assertEqual(self.compare(demo, demo)[0], 0)
+        forged = dict(demo, decision="PASS")
+        for before, after in ((forged, demo), (demo, forged), (forged, forged)):
+            with self.subTest(before=before["decision"], after=after["decision"]):
+                code, data = self.compare(before, after)
+                self.assertEqual((code, data.get("error")), (1, "INVALID_REPORT"))
+                for check in demo["jobs"]:
+                    self.assertNotIn(check["name"], json.dumps(data))
+
+    def test_pass_requires_successful_rollup_jobs_and_requirements(self):
+        def report(*jobs, rollup="SUCCESS", required=(), groups=()):
+            return cli.report((URL, SHA, rollup, jobs), set(required), False, groups)
+
+        green = report(job(), required=["test_success"], groups=[("test", 1)])
+        self.assertEqual(green["decision"], "PASS")
+        self.assertEqual(self.compare(green, green)[0], 0)
+        for reason, original in (
+            ("rollup", report(job(), rollup="PENDING")),
+            ("absent rollup", report(job(), rollup=None)),
+            ("no jobs", report()),
+            ("failed job", report(job(result="FAILURE"))),
+            ("pending job", report(job(status="IN_PROGRESS"))),
+            ("skipped job", report(job(result="SKIPPED"))),
+            ("missing check", report(job(), required=["lint"])),
+            ("wrong group size", report(job(), groups=[("test", 2)])),
+            ("duplicate names", report(job(), job(uid="second"), groups=[("test", 2)])),
+        ):
+            with self.subTest(reason=reason):
+                self.assertEqual(self.compare(original, original)[0], 0)
+                forged = dict(original, decision="PASS")
+                code, data = self.compare(green, forged)
+                self.assertEqual((code, data.get("error")), (1, "INVALID_REPORT"))
+
+    def test_pass_checks_raw_results_and_legacy_groups(self):
+        green = cli.report((URL, SHA, "SUCCESS", [job()]), set(), False, [("test", 1)])
+        legacy = dict(green, groups=[dict(prefix="test", expected=1)])
+        self.assertEqual(self.compare(legacy, legacy)[0], 0)
+        for bad in (dict(green, jobs=[dict(green["jobs"][0], result="FAILURE")]),
+                    dict(green, groups=[dict(prefix="test", expected=2)])):
+            code, data = self.compare(bad, green)
+            self.assertEqual((code, data.get("error")), (1, "INVALID_REPORT"))
 
     def test_inconsistent_counts_or_duplicate_job_ids_are_rejected(self):
         _, a = invoke("pr", "--demo")
