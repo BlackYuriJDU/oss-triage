@@ -14,6 +14,10 @@ On `2cbf4c7`, [Go tests](https://github.com/prometheus/prometheus/actions/runs/4
 
 Running `gofmt -d cmd/promtool/main_test.go` narrowed it down to the alignment of one field, `link bool`. The [review comment](https://github.com/prometheus/prometheus/pull/20759#issuecomment-7678158307) and [one-line change](https://github.com/prometheus/prometheus/commit/f79f178eac97124bbfc5cf7a26e96d905431f96b) agree. That alone tells us nothing about the next test run.
 
+**Try it yourself.** Open [Prometheus #20759](https://github.com/prometheus/prometheus/pull/20759) and paste its URL into the [browser inspector](https://larryhu0217.github.io/LarryHu0217/oss-triage/). Select **Inspect**. Does the short commit ID still match `2cbf4c7`? Compare the PR state and latest checks on GitHub with the inspector’s results. A merge or a rerun can change the advice even when the commit stays the same.
+
+If the advice looks wrong, [tell us in #1](https://github.com/LarryHu0217/oss-triage/issues/1). Include the public PR link, when you checked, what you planned to do, what the inspector suggested and what you decided.
+
 ## HTTPie · Which input catches the parser regression?
 
 ```sh
