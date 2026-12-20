@@ -184,7 +184,8 @@ def doctor(demo):
         return dict(info, auth="not_required", fixture="built-in", endpoint="offline")
     source = "env" if os.getenv("GH_TOKEN") or os.getenv("GITHUB_TOKEN") else "gh"
     try:
-        login = graphql(VIEWER, {})["viewer"]["login"]
+        viewer = graphql(VIEWER, {}).get("viewer")
+        login = viewer.get("login") if isinstance(viewer, dict) else None
         if not printable(login):
             raise Problem("NO_VIEWER", "Check gh auth status.")
     except Problem as exc:

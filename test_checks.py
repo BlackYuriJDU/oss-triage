@@ -4,6 +4,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import unittest
 from unittest.mock import Mock, patch
 
@@ -267,6 +268,28 @@ class InterfaceTests(unittest.TestCase):
                 code, r = invoke("pr", URL)
                 self.assertEqual(code, 1)
                 self.assertNotIn("secret", json.dumps(r))
+
+    def test_doctor_preserves_diagnostics_without_exposing_viewer_response(self):
+        cases = [({"viewer": None}, 1), ({}, 1), ({"viewer": {}}, 1),
+                 ({"viewer": "invalid"}, 1), ({"viewer": {"login": "alice"}}, 0)]
+        for data, expected_code in cases:
+            with self.subTest(data=data), patch.dict(os.environ, {"GH_TOKEN": "fake-token"}, clear=True), \
+                    patch.object(cli, "graphql", return_value=dict(data, private="raw-marker")), \
+                    contextlib.redirect_stderr(io.StringIO()) as stderr:
+                code, report = invoke("doctor")
+                self.assertEqual(code, expected_code)
+                self.assertEqual(report["version"], cli.VERSION)
+                self.assertEqual(report["python"], sys.version.split()[0])
+                self.assertEqual(report["auth"], "env")
+                self.assertNotIn("fake-token", json.dumps(report))
+                self.assertNotIn("raw-marker", json.dumps(report))
+                self.assertEqual(stderr.getvalue(), "")
+                if expected_code == 0:
+                    self.assertEqual(report["login"], "alice")
+                    self.assertIs(report["authenticated"], True)
+                else:
+                    self.assertEqual(report["error"], "NO_VIEWER")
+                    self.assertIsNone(report["authenticated"])
 
     def test_doctor_missing_or_timed_out(self):
         for err in [FileNotFoundError(), subprocess.TimeoutExpired("secret", 5)]:
