@@ -943,6 +943,10 @@ def inbox_report(limit, demo=False):
                 truncated=len(items) < total, groups=groups)
 
 
+def display_title(title):
+    return title if len(title) <= 80 else title[:79] + "…"
+
+
 def render_inbox(data):
     prefix = "[DEMO] " if data["demo"] else ""
     pull_requests = "PR" if data["total"] == 1 else "PRs"
@@ -957,7 +961,7 @@ def render_inbox(data):
             continue
         print(f"\n{label} ({len(group)})")
         for item in group:
-            print(f"  {item['repository']}#{item['number']} @{item['head'][:7]} · {item['title'][:80]}")
+            print(f"  {item['repository']}#{item['number']} @{item['head'][:7]} · {display_title(item['title'])}")
             gaps = " · partial " + ", ".join(item["partial"]) if item["partial"] else ""
             ci = item["ci"]
             if ci == "UNKNOWN":
@@ -1004,7 +1008,7 @@ def render_queue(data):
         print(f"  Compare {numbers(issue)} · {issue['url']}")
     for item in data["items"]:
         gaps = " | partial " + ", ".join(item["partial"]) if item["partial"] else ""
-        print(f"#{item['number']} @{item['head'][:7]} | {item['title'][:80]}")
+        print(f"#{item['number']} @{item['head'][:7]} | {display_title(item['title'])}")
         failures = failure_counts(item)
         detail = f" · {failures}" if failures else ""
         print(f"  CI {item['ci']}{detail} · {item['merge_state']} | {item['next_actor']} · "

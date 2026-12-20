@@ -30,6 +30,22 @@ def annotation(uid, message):
 
 
 class QueueTests(unittest.TestCase):
+    def test_only_abbreviates_titles_over_80_in_text(self):
+        prefix = "a" * 78 + "é"
+        for suffix, shown in (("", ""), ("猫", "猫"), ("猫!", "…")):
+            with self.subTest(suffix=suffix):
+                pr = pull(9, job())
+                pr["title"] = prefix + suffix
+                with patch.object(cli, "graphql", return_value=queue(pr)):
+                    _, report = invoke("repo", "example/widgets")
+                item, = report["items"]
+                self.assertEqual(item["title"], pr["title"])
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    cli.render(report)
+                head = pr["headRefOid"][:7]
+                self.assertIn(f"#9 @{head} | {prefix}{shown}", output.getvalue().splitlines())
+
     def test_limited_demo_reports_how_many_prs_were_omitted(self):
         for limit, warning in (
             (1, "Limited scan. 3 PRs outside this scan. Groups cover only the PRs shown."),
