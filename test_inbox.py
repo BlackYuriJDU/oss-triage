@@ -23,6 +23,22 @@ def page(*prs, total=None, cursor=None, viewer="dev"):
 
 
 class InboxTests(unittest.TestCase):
+    def test_only_abbreviates_titles_over_80_in_text(self):
+        prefix = "a" * 78 + "é"
+        for suffix, shown in (("", ""), ("猫", "猫"), ("猫!", "…")):
+            with self.subTest(suffix=suffix):
+                pr = authored("a/lib", 9, isDraft=True)
+                pr["title"] = prefix + suffix
+                with patch.object(cli, "graphql", return_value=page(pr)):
+                    _, report = invoke("inbox")
+                item, = report["groups"]["draft"]
+                self.assertEqual(item["title"], pr["title"])
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    cli.render(report)
+                head = pr["headRefOid"][:7]
+                self.assertIn(f"  a/lib#9 @{head} · {prefix}{shown}", output.getvalue().splitlines())
+
     def test_equal_numbers_and_branch_names_are_scoped_per_repository(self):
         review = authored("a/lib", reviewDecision="REVIEW_REQUIRED")
         review["reviewRequests"]["totalCount"] = 1
