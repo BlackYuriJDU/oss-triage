@@ -482,7 +482,8 @@ def job_label(data):
     name = data["first_failure"]
     link = data["first_failure_url"]
     if not link:
-        return "Check " + short(name)
+        # Keep the end too: matrix variants such as "(3.12)" differ there.
+        return "Check " + (name if len(name) <= 40 else name[:23] + "…" + name[-16:])
     # Matrix variants often differ only at the end of the name.
     if len(name) > 32:
         name = name[:15] + "…" + name[-16:]
