@@ -104,6 +104,30 @@ class SnapshotTests(unittest.TestCase):
                 code, r = self.check(page(*jobs, job()), args=args)
                 self.assertEqual((code, r["decision"]), (2, "UNKNOWN"))
 
+    def test_text_marks_each_mismatched_prefix_group(self):
+        group = [job(f"test (3.9, {i})", uid=str(i)) for i in range(3)]
+        args = ("--expect-prefix", "test (3.9,", "3")
+        cases = [
+            (group, "3 matched, 3 distinct, 3 expected"),
+            (group + [job("test (3.9, 4)", uid="4")],
+             "4 matched, 4 distinct, 3 expected  MISMATCH: 1 more than expected"),
+            (group[:2], "2 matched, 2 distinct, 3 expected  MISMATCH: 1 fewer than expected"),
+            (group + [job(group[0]["name"], uid="repeat")],
+             "4 matched, 3 distinct, 3 expected  MISMATCH: 1 duplicate"),
+            (group[:2] + [job(group[0]["name"], uid="repeat")],
+             "3 matched, 2 distinct, 3 expected  MISMATCH: 1 duplicate, 1 fewer than expected"),
+        ]
+        for jobs, expected in cases:
+            with self.subTest(expected=expected):
+                out = io.StringIO()
+                with patch.object(cli, "graphql", side_effect=[page(*jobs)]), \
+                        contextlib.redirect_stdout(out):
+                    code = cli.main(["pr", "example/widgets#7", *args])
+                line = next(l for l in out.getvalue().splitlines() if "matched," in l)
+                self.assertEqual(line, "  'test (3.9,'  " + expected)
+                self.assertEqual(code, 0 if expected.endswith("3 expected") else 2)
+                self.assertEqual("MISMATCH" in line, code == 2)
+
     def test_invalid_matrix_count_is_rejected_before_network(self):
         for prefix, value in [("", "0"), (" ", "1"), ("test", "-1"), ("test", "3.0")]:
             code, r = self.check(args=("--expect-prefix", prefix, value))

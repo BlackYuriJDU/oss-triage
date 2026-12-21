@@ -1702,7 +1702,8 @@ def render(data, show_all=False):
         print("  No checks reported for this head.")
     for group in data["groups"]:
         print(f"  {group['prefix']!r}  {group['matched']} matched, "
-              f"{group['distinct']} distinct, {group['expected']} expected")
+              f"{group['distinct']} distinct, {group['expected']} expected"
+              f"{prefix_mismatch(group)}")
     for name in data["missing"]:
         print(f"  MISSING         {name}")
     hid_passing_checks = False
@@ -1715,6 +1716,19 @@ def render(data, show_all=False):
             hid_passing_checks = True
     if hid_passing_checks:
         print("  Use --all to show every passing check.")
+
+
+def prefix_mismatch(group):
+    """Name which --expect-prefix requirement missed; the counts stay on the line."""
+    matched, distinct, expected = group["matched"], group["distinct"], group["expected"]
+    reasons = []
+    if matched > distinct:
+        reasons.append(f"{matched - distinct} duplicate")
+    if distinct > expected:
+        reasons.append(f"{distinct - expected} more than expected")
+    elif distinct < expected:
+        reasons.append(f"{expected - distinct} fewer than expected")
+    return f"  MISMATCH: {', '.join(reasons)}" if reasons else ""
 
 
 def main(argv=None):
