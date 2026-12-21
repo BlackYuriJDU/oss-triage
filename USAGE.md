@@ -107,7 +107,7 @@ The CLI reads up to eight PRs per page and rechecks the account, ordered PR iden
 
 JSON includes `viewer`, `demo`, `total`, `scanned`, `truncated` and `groups`. Each group is an array in scan order. Entries include the repository, PR URL, full head, summary signals, title, linked issues, partial coverage and suggested next actor and step. Keep private results local. Use `repo` or `brief` for saved reports you want to compare with `diff`.
 
-Exit 2 means an action, incomplete coverage or a limited scan. Exit 1 means no usable report. Exit 0 means no action was detected in a complete scan, including an empty inbox. Always confirm merge requirements on GitHub.
+Exit 2 means an action, incomplete coverage or a limited scan. Exit 1 means no usable report. Exit 0 means no action was detected in a complete scan, including an empty inbox, which prints `No open authored PRs found for @<login>.` under the header. Always confirm merge requirements on GitHub.
 
 ## Repository scan
 

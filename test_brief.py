@@ -93,6 +93,33 @@ class BriefTests(unittest.TestCase):
         _, closed = self.brief(response(failed, state="FAILURE", meta={"state": "CLOSED"}))
         self.assertNotIn(link, cli.brief_line(closed))
 
+    def test_unlinked_long_matrix_names_keep_their_distinct_endings(self):
+        common = "Integration tests on Ubuntu 24.04 with py"  # 41 characters
+        labels = set()
+        for suffix in ("thon (3.11)", "thon (3.12)"):
+            name = common + suffix
+            label = cli.job_label(dict(first_failure=name, first_failure_url=None))
+            self.assertEqual(label, "Check " + name[:23] + "…" + name[-16:])
+            self.assertEqual(len(label), len("Check ") + 40)
+            self.assertTrue(label.endswith(suffix))
+            self.assertNotIn("http", label)
+            labels.add(label)
+        self.assertEqual(len(labels), 2)
+        for name in ("lint", "x" * 40):
+            self.assertEqual(cli.job_label(dict(first_failure=name, first_failure_url=None)),
+                             "Check " + name)
+        self.assertEqual(cli.job_label(dict(first_failure="x" * 41, first_failure_url=None)),
+                         "Check " + "x" * 23 + "…" + "x" * 16)
+        # The JSON report keeps the full name; a linked label is unchanged.
+        name = common + "thon (3.12)"
+        code, data = self.brief(response(job(name, "FAILURE"), state="FAILURE"))
+        self.assertEqual((code, data["first_failure"]), (2, name))
+        data["first_failure_url"] = None
+        self.assertIn("Check " + name[:23] + "…" + name[-16:], cli.brief_line(data))
+        linked = dict(first_failure=name, first_failure_url="https://github.com/a/b/runs/1")
+        self.assertEqual(cli.job_label(linked),
+                         "Check " + name[:15] + "…" + name[-16:] + " · https://github.com/a/b/runs/1")
+
     def test_reported_base_is_distinct_from_live_target(self):
         meta = dict(baseRef={"target": {"oid": "c"*40}}, mergeable="CONFLICTING",
                     mergeStateStatus="DIRTY")

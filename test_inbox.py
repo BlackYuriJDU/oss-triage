@@ -148,6 +148,44 @@ class InboxTests(unittest.TestCase):
             self.assertNotIn("annotations", call.args[0])
             self.assertNotIn("mutation", call.args[0])
 
+    def test_says_so_only_when_a_complete_scan_finds_no_prs(self):
+        line = "No open authored PRs found for @dev."
+
+        def text_run(data, *args):
+            stdout = io.StringIO()
+            with patch.object(cli, "graphql", return_value=data), \
+                    contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(io.StringIO()):
+                code = cli.main(["inbox", *args])
+            return code, stdout.getvalue()
+
+        code, text = text_run(page())
+        self.assertEqual(code, 0)
+        self.assertEqual(text, "@dev | 0/0 open PRs\n" + line + "\n")
+        with patch.object(cli, "graphql", return_value=page()):
+            code, report = invoke("inbox")
+        self.assertEqual(code, 0)
+        self.assertEqual(set(report), {"viewer", "demo", "total", "scanned", "truncated", "groups"})
+
+        code, text = text_run(page(authored("a/lib")))
+        self.assertNotIn(line, text)
+        self.assertIn("a/lib#7", text)
+
+        # Incomplete coverage: nothing shown, but PRs exist outside the scan.
+        limited = dict(viewer="dev", demo=False, scanned=0, total=3, truncated=True,
+                       groups={name: [] for name in cli.INBOX_GROUPS})
+        text = io.StringIO()
+        with contextlib.redirect_stdout(text):
+            cli.render_inbox(limited)
+        self.assertNotIn(line, text.getvalue())
+
+        # An error during the scan never claims the inbox is empty.
+        with patch.object(cli, "graphql", side_effect=[page(), page(viewer="other")]), \
+                contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            code = cli.main(["inbox"])
+        self.assertNotEqual(code, 0)
+        self.assertNotIn(line, out.getvalue() + err.getvalue())
+
     def test_singular_pr_wording_for_one_total_or_omitted(self):
         cases = [
             (1, 1, False, "@dev | 1/1 open PR\n"),
