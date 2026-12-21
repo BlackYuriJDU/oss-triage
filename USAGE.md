@@ -79,6 +79,25 @@ After someone acts, use the CI-only command to verify the **current** head and t
 ./oss-triage pr 'litestar-org/polyfactory#952' --sha 7c86f53ab07e4392ea10baeb600f1d9013641dea --expect-prefix 'test (3.9,' 3 --require test_success
 ```
 
+## When the MCP beta is busy
+
+The beta accepts public GitHub pull requests only. Use `https://oss-triage-mcp-pilot.onrender.com/mcp` in a Streamable HTTP MCP client. In a web browser, open the [inspector](https://larryhu0217.github.io/LarryHu0217/oss-triage/) and paste the same PR URL.
+
+Each network gets one PR inspection per minute and three per rolling hour. People on the same Wi-Fi or VPN may share that limit. All networks also share a service-wide allowance.
+
+| What you see | What to do next |
+| --- | --- |
+| HTTP `429` with `Retry-After` | The value is in seconds. With `Retry-After: 60`, wait at least one minute before trying MCP again, or use the inspector now. |
+| The tool returns `RATE_LIMITED` | GitHub has temporarily limited the service’s anonymous requests. There’s no countdown. Try the same PR with your existing GitHub CLI login instead of retrying automatically. |
+
+For a local check, run this from the extracted source directory, replacing the example URL with your PR link.
+
+```sh
+./oss-triage 'https://github.com/LarryHu0217/oss-triage/pull/78'
+```
+
+The inspector and live CLI checks also depend on GitHub. If GitHub is unavailable, [try the offline demo](README.md#try-it-offline). It uses a fictional PR and cannot tell you the current state of your PR.
+
 ## Your pull requests across repositories
 
 Use `inbox` when you have open pull requests in several projects and want to decide which to revisit first.
