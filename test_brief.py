@@ -134,6 +134,27 @@ class BriefTests(unittest.TestCase):
         code, report = self.brief(response(job(), meta={"baseRef": meta["baseRef"]}))
         self.assertEqual((code, report["actions"]), (0, []))
 
+    def test_long_base_names_are_marked_when_shortened(self):
+        def label(branch, base="b" * 40, target="c" * 40):
+            return cli.base_label(dict(base=branch, base_sha=base, target_sha=target))
+
+        below, at, above = "r" * 39, "r" * 40, "r" * 41
+        self.assertEqual(label(below), f" | base bbbbbbb · {below} now ccccccc")
+        self.assertEqual(label(at), f" | base bbbbbbb · {at} now ccccccc")
+        self.assertEqual(label(above), f" | base bbbbbbb · {'r' * 39}… now ccccccc")
+        # Two long names that share 40 characters no longer look like a full name.
+        shared = "release/2026-q4-hotfix-candidate-branch-"
+        for branch in (shared + "a", shared + "b"):
+            self.assertIn(shared[:39] + "… now", label(branch))
+        # SHAs stay distinguishable, and an unmoved tip stays quiet.
+        self.assertIn("base bbbbbbb1 · ", label(above, "bbbbbbb1" + "0" * 32, "bbbbbbb2" + "0" * 32))
+        self.assertEqual(label(above, target="b" * 40), "")
+        # JSON keeps the full name.
+        meta = dict(baseRefName=above, baseRef={"target": {"oid": "c" * 40}})
+        _, report = self.brief(response(job(), meta=meta))
+        self.assertEqual(report["base"], above)
+        self.assertIn(f"{'r' * 39}… now", cli.brief_line(report))
+
     def test_unavailable_or_moving_target_is_never_silently_reused(self):
         code, r = self.brief(response(job(), meta=dict(baseRef=None)))
         self.assertEqual((code, r["target_sha"], r["actions"]), (2, None, ["VERIFY_BASE"]))
