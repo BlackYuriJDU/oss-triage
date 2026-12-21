@@ -22,6 +22,8 @@
 
 Both tools are read-only. The browser starts with fictional examples. For live CLI checks, use your existing GitHub CLI login.
 
+**MCP beta for public PRs.** Connect a Streamable HTTP MCP client to `https://oss-triage-mcp-pilot.onrender.com/mcp`. If the beta is busy, [finish checking the same PR in the browser or CLI](USAGE.md#when-the-mcp-beta-is-busy).
+
 ## Try it offline
 
 [Download the source ZIP](https://github.com/LarryHu0217/oss-triage/archive/refs/heads/main.zip), unzip it and open a terminal in the extracted folder. You only need Python 3.9 or newer. The demo works without a GitHub account or extra packages.
