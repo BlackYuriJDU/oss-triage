@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.1
+
+- Reject saved CI reports in `diff` when a PASS verdict conflicts with the jobs, rollup, missing requirements or expected matrix sizes.
+- Keep an existing merge conflict visible in Review Delta even if it did not change between snapshots. Offline demo briefs now include idle workflow evidence.
+- Mark shortened PR titles in the queue and inbox. Use singular wording for one open or omitted PR.
+- Preserve `doctor` diagnostics when GitHub returns no viewer.
+- Try the browser challenge, compare a historical PR with current results and find privacy guidance for sharing a report.
+
 ## 0.14.0
 
 - Run `oss-triage inbox` to group your open PRs across repositories by next step. Live scans use the current GitHub CLI account and can include private repositories.
