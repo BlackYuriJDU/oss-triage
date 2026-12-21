@@ -424,7 +424,7 @@ def base_label(data):
     if target is None or target == base:
         return ""
     width = prefix_width((base, target))
-    return f" | base {base[:width]} · {data['base'][:40]} now {target[:width]}"
+    return f" | base {base[:width]} · {short(data['base'])} now {target[:width]}"
 
 
 def workflow_label(item):
