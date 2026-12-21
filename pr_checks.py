@@ -9,7 +9,7 @@ import sys
 import unicodedata
 from collections import Counter, defaultdict
 
-VERSION = "0.14.0"
+VERSION = "0.14.1"
 PROGRAM = "oss-triage-checks" if os.path.basename(sys.argv[0]) == "oss-triage-checks" else "oss-triage"
 MAX_PAGES = 10
 QUERY = """query PRChecks($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
@@ -956,6 +956,9 @@ def render_inbox(data):
         omitted = data["total"] - data["scanned"]
         omitted_pull_requests = "PR" if omitted == 1 else "PRs"
         print(f"Limited scan. {omitted} open {omitted_pull_requests} outside this scan.")
+    elif data["total"] == 0:
+        # Only a complete scan reaches here; errors raise before rendering.
+        print(f"No open authored PRs found for @{data['viewer']}.")
     for key, label in INBOX_GROUPS.items():
         group = data["groups"][key]
         if not group:
