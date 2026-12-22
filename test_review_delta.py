@@ -272,6 +272,47 @@ class ReviewDeltaTests(unittest.TestCase):
         self.assertIn("Earlier workflow action no longer observed", text)
         self.assertNotIn("workflow passed", text.lower())
 
+    def test_workflow_change_names_new_attempts_or_new_runs(self):
+        current = brief()
+
+        def waiting(*pairs):
+            runs = [dict(url=f"https://github.com/example/widgets/actions/runs/{uid}", attempt=n)
+                    for uid, n in pairs]
+            return dict(current, workflow_actions=runs, actions=["CHECK_WORKFLOW"])
+
+        cases = [
+            ("repeated ID, new attempt", [(23, 1)], [(23, 2)], "new workflow attempt"),
+            ("two retried runs", [(23, 1), (24, 1)], [(23, 2), (24, 3)], "new workflow attempts"),
+            ("replacement ID", [(23, 1)], [(31, 1)], "new workflow run"),
+            ("several new runs", [(23, 1)], [(31, 1), (32, 1)], "new workflow runs"),
+            ("retried and new mixed", [(23, 1)], [(23, 2), (31, 1)], "workflow runs or attempts"),
+            ("one run dropped", [(23, 1), (24, 1)], [(23, 1)], "workflow runs or attempts"),
+            ("lower attempt", [(23, 2)], [(23, 1)], "workflow runs or attempts"),
+        ]
+        for name, before, after, wording in cases:
+            with self.subTest(name):
+                old, new = waiting(*before), waiting(*after)
+                code, text = self.compare(old, new, text=True)
+                self.assertEqual(code, 2)
+                changed = next(line for line in text.splitlines() if line.startswith("Changed"))
+                self.assertIn(wording, changed)
+                self.assertNotIn("actions/runs", text)
+                for uid, _ in before + after:
+                    self.assertNotIn(str(uid), changed)
+                _, data = self.compare(old, new)
+                self.assertEqual(data["changed_fields"], ["workflow_actions"])
+                self.assertEqual(data["baseline"]["workflow_actions"], sorted(map(list, before)))
+                self.assertEqual(data["current"]["workflow_actions"], sorted(map(list, after)))
+                self.assertNotIn("actions/runs", json.dumps(data))
+
+    def test_workflow_summary_is_none_without_evidence(self):
+        current = brief()
+        missing = dict(current)
+        missing.pop("workflow_actions", None)
+        _, data = self.compare(missing, current)
+        self.assertIsNone(data["baseline"]["workflow_actions"])
+        self.assertEqual(data["current"]["workflow_actions"], [])
+
     def test_rollup_change_visible_with_unchanged_failure_count(self):
         def failed_report(state):
             status = dict(__typename="StatusContext", id="s1", context="coverage",

@@ -1325,8 +1325,11 @@ def review_delta(before, after):
         summary = {k: item.get(k) for k in keys}
         runs = item.get("workflow_actions")
         summary["workflow_action_required"] = None if runs is None else bool(runs)
+        summary["workflow_actions"] = diff_runs[side]
         return summary
 
+    # report_side has already validated each run URL and attempt; keep only [run ID, attempt].
+    diff_runs = {side: workflow_pairs(item) for side, item in (("before", before), ("after", after))}
     old = snapshot_fields(before, "before")
     new = snapshot_fields(after, "after")
     moved = old["head"] != new["head"]
@@ -1440,7 +1443,7 @@ def render_review_delta(data):
             changes.append(key.replace("_", " "))
     if "workflow_actions" in data["changed_fields"] and all(
             s["workflow_action_required"] for s in (old, new)):
-        changes.append("workflow runs or attempts")
+        changes.append(workflow_change(old["workflow_actions"], new["workflow_actions"]))
     if changes:
         print("Changed      " + " · ".join(changes))
     # A transition to either conflict signal is already visible on the Changed line.
@@ -1456,6 +1459,31 @@ def render_review_delta(data):
     print("Next         " + data["recommendation"])
     if data["compare_url"]:
         print(data["compare_url"])
+
+
+def workflow_pairs(item):
+    runs = item.get("workflow_actions")
+    if runs is None:
+        return None
+    return sorted([int(run_url(item["url"], run["url"])[1]), run["attempt"]] for run in runs)
+
+
+def workflow_change(before, after):
+    """Say what moved between two validated lists of [run ID, attempt] pairs.
+
+    Only retried runs (same IDs, higher attempts) or only replaced runs (no ID in common) are
+    named; any mix, a lower attempt or missing evidence keeps the generic wording.
+    """
+    if not before or not after:
+        return "workflow runs or attempts"
+    old, new = dict(map(tuple, before)), dict(map(tuple, after))
+    if old.keys() == new.keys() and all(new[uid] >= old[uid] for uid in old):
+        retried = sum(new[uid] > old[uid] for uid in old)
+        if retried:
+            return "new workflow attempt" + ("s" if retried > 1 else "")
+    elif old.keys().isdisjoint(new):
+        return "new workflow run" + ("s" if len(new) > 1 else "")
+    return "workflow runs or attempts"
 
 
 def example_review_delta():
