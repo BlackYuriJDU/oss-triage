@@ -123,6 +123,25 @@ class InboxTests(unittest.TestCase):
         self.assertNotIn("\x1b", text)
         self.assertNotIn("\u202e", text)
 
+    def test_fail_line_separates_failed_from_cancelled_jobs(self):
+        def ci_lines(*jobs):
+            pr = authored("a/lib", 3, *jobs)
+            out = io.StringIO()
+            with patch.object(cli, "graphql", return_value=page(pr)), \
+                    contextlib.redirect_stdout(out):
+                cli.main(["inbox"])
+            return [line.strip() for line in out.getvalue().splitlines() if " · CI " in line]
+
+        mixed = ci_lines(job("lint", "FAILURE", "c1"), job("test", "CANCELLED", "c2"))
+        self.assertEqual(len(mixed), 1)
+        self.assertIn("CI FAIL (1 failed, 1 cancelled) · ", mixed[0])
+        only_cancelled = ci_lines(job("test", "CANCELLED", "c2"))
+        self.assertIn("CI FAIL (1 cancelled) · ", only_cancelled[0])
+        only_failed = ci_lines(job("lint", "FAILURE", "c1"), job("test", "FAILURE", "c2"))
+        self.assertIn("CI FAIL (2 failed) · ", only_failed[0])
+        passing = ci_lines(job())
+        self.assertNotIn("(", passing[0].split(" · CI ")[1].split(" · ")[0])
+
     def test_rejects_duplicates_or_account_changes_during_pagination(self):
         first = page(authored("a/lib"), total=2, cursor="next")
         for second in [page(authored("A/lib"), total=2),
