@@ -110,7 +110,7 @@ Use `inbox` when you have open pull requests in several projects and want to dec
 
 The demo is offline. Live mode reads the open PRs **authored by your current GitHub CLI account**, including accessible private repositories. It excludes requests for you to review someone else's code. Check `./oss-triage doctor` before sharing a screen.
 
-The inbox scans the 50 most recently updated PRs by default. Set `--limit` from 1 to 100. The limit applies before grouping, so older PRs may need attention too. Each PR appears once. Read the evidence under the suggested step for other signals, including review threads, failed jobs and workflows that need attention.
+The inbox scans the 50 most recently updated PRs by default. Set `--limit` from 1 to 100. The limit applies before grouping, so older PRs may need attention too. Each PR appears once. Read the evidence under the suggested step for other signals, including review threads, failed jobs and workflows that need attention. When a PR's base branch has moved since GitHub recorded it, its status line ends with the same `base <old> · <branch> now <new>` hint as the repository view.
 
 | Group in JSON | Where to start |
 | --- | --- |
