@@ -325,7 +325,9 @@ preserves its spaces and punctuation.
 - `--require NAME` matches an exact, case-sensitive label. Repeat for multiple jobs.
 - `--expect-prefix PREFIX COUNT` requires precisely that many matches with distinct
   names. A renamed variant may still match the prefix. For a fixed list use
-  the exact labels instead. Repeated names remain separate rows.
+  the exact labels instead. Repeated names remain separate rows. In text
+  output a group that misses ends with `MISMATCH:` and says why, for example
+  `4 matched, 4 distinct, 3 expected  MISMATCH: 1 more than expected`.
 - By default you see all problems and the jobs you asked about. Use `--all`
   to discover successful jobs. Any failing check still affects the verdict.
 - `--sha` accepts 7–40 hex characters. A mismatch stops the read with the actual
