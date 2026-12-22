@@ -1007,9 +1007,10 @@ def render_queue(data):
         print("Failure annotations incomplete. Check the individual jobs.")
     for group in data["shared_failures"]:
         print(f"  {group['label']} · {numbers(group)}")
-        sample = group["examples"][0]
-        if sample["url"]:
-            print("    " + sample["url"])
+        # Job URLs were validated when the checks were read; take the first usable one.
+        link = next((e["url"] for e in group["examples"] if e["url"]), None)
+        if link:
+            print("    " + link)
     for issue in data["shared_issues"]:
         print(f"  Compare {numbers(issue)} · {issue['url']}")
     for item in data["items"]:
