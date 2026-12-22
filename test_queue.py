@@ -143,6 +143,35 @@ class QueueTests(unittest.TestCase):
         self.assertNotIn("Private detail", str(result))
         self.assertEqual(result["items"][-1]["next_actor"], "reviewer")
 
+    def test_shared_failure_shows_first_available_job_link(self):
+        base = "https://github.com/example/widgets/actions/runs/1/job/"
+        error = "Build image unavailable for this platform."
+
+        def text(urls):
+            jobs = [job("build", "FAILURE", str(n)) for n in (9, 8)]
+            for j, url in zip(jobs, urls):
+                j["detailsUrl"] = url
+            data = queue(*(pull(n, j, state="FAILURE") for n, j in zip((9, 8), jobs)))
+            notes = {"nodes": [annotation(str(n), error) for n in (9, 8)]}
+            out = io.StringIO()
+            with patch.object(cli, "graphql", side_effect=[data, notes, data]), \
+                    contextlib.redirect_stdout(out):
+                self.assertEqual(cli.main(["repo", "example/widgets"]), 2)
+            lines = out.getvalue().splitlines()
+            start = next(i for i, line in enumerate(lines) if "#9 #8" in line)
+            end = next(i for i, line in enumerate(lines) if line.startswith("#9 "))
+            group = lines[start:end]
+            return group, [line for line in group if "://" in line]
+
+        group, links = text([None, base + "8"])
+        self.assertEqual(group[1].strip(), base + "8")
+        self.assertEqual(len(links), 1)
+        group, links = text([base + "9", base + "8"])
+        self.assertEqual(group[1].strip(), base + "9")
+        self.assertEqual(len(links), 1)
+        group, links = text([None, "https://other.invalid/job/8"])
+        self.assertEqual((len(group), links), (1, []))
+
     def test_generic_exit_code_does_not_connect_unrelated_prs(self):
         data = queue(*[pull(n, job("test", "FAILURE", str(n)), state="FAILURE") for n in (9, 8)])
         noise = {"nodes": [annotation(str(n), "Process completed with exit code 1.") for n in (9, 8)]}
