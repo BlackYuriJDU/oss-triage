@@ -1374,7 +1374,8 @@ def review_delta(before, after):
                 head_changed=moved, base_changed=base_changed, compare_url=compare, recommendation=action)
 
 
-def render_review_delta(data):
+def render_review_delta(data, workflow=None):
+    """Print a Review Delta. `workflow` is terminal-only wording from workflow_change()."""
     old, new = data["baseline"], data["current"]
     width = prefix_width([s[k] for s in (old, new) for k in ("base_sha", "target_sha") if s[k]])
 
@@ -1440,7 +1441,7 @@ def render_review_delta(data):
             changes.append(key.replace("_", " "))
     if "workflow_actions" in data["changed_fields"] and all(
             s["workflow_action_required"] for s in (old, new)):
-        changes.append("workflow runs or attempts")
+        changes.append(workflow or "workflow runs or attempts")
     if changes:
         print("Changed      " + " · ".join(changes))
     # A transition to either conflict signal is already visible on the Changed line.
@@ -1456,6 +1457,36 @@ def render_review_delta(data):
     print("Next         " + data["recommendation"])
     if data["compare_url"]:
         print(data["compare_url"])
+
+
+def workflow_pairs(item):
+    """[run ID, attempt] pairs of a brief that report_side has already validated, or None."""
+    runs = item.get("workflow_actions")
+    if runs is None:
+        return None
+    return {int(run_url(item["url"], run["url"])[1]): run["attempt"] for run in runs}
+
+
+def workflow_change(before, after):
+    """Terminal wording for workflows that require action in both saved briefs.
+
+    The briefs list only the runs that block the PR, not its whole run history, so a run ID
+    missing from the baseline may still have existed then. Same runs with only higher attempts
+    read as new attempts, and no shared run ID as a different run requiring action; any mix,
+    a lower attempt or missing evidence keeps the generic wording.
+    """
+    old, new = workflow_pairs(before), workflow_pairs(after)
+    if not old or not new:
+        return None
+    if old.keys() == new.keys() and all(new[uid] >= old[uid] for uid in old):
+        retried = sum(new[uid] > old[uid] for uid in old)
+        if retried:
+            return "new workflow attempt" + ("s" if retried > 1 else "")
+    elif old.keys().isdisjoint(new):
+        if len(new) > 1:
+            return "different workflow runs now require action"
+        return "different workflow run now requires action"
+    return None
 
 
 def example_review_delta():
@@ -1737,14 +1768,19 @@ def prefix_mismatch(group):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    code = 0
+    code, workflow = 0, None
     try:
         args = parse(argv)
         if args.command == "doctor":
             data = doctor(args.demo)
         elif args.command == "review-delta":
-            data = (example_review_delta() if args.demo else
-                    review_delta(read_report(args.before), read_report(args.after)))
+            if args.demo:
+                data = example_review_delta()
+            else:
+                before, after = read_report(args.before), read_report(args.after)
+                data = review_delta(before, after)
+                # Terminal-only: the JSON contract keeps the validated run IDs out.
+                workflow = workflow_change(before, after)
             if data["changed"] or data["limited"]:
                 code = 2
         elif args.command == "diff":
@@ -1783,6 +1819,8 @@ def main(argv=None):
         code = 1
     if "--json" in argv:
         print(json.dumps(data, sort_keys=True))
+    elif data.get("mode") == "review-delta":
+        render_review_delta(data, workflow)
     else:
         render(data, "--all" in argv)
     return code
