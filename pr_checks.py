@@ -975,7 +975,8 @@ def render_inbox(data):
                     ci += f" ({item['skipped']} skipped, {item['neutral']} neutral)"
             elif ci == "FAIL" and failure_counts(item):
                 ci += f" ({failure_counts(item)})"
-            print(f"    {item['next_step']} · CI {ci} · {item['merge_state']}{gaps}")
+            # Same hint as the repository view: only when the live base tip is known and moved.
+            print(f"    {item['next_step']} · CI {ci} · {item['merge_state']}{base_label(item)}{gaps}")
             print(f"    {item['url']}")
             render_evidence(item, "    ")
 

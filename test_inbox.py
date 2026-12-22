@@ -142,6 +142,41 @@ class InboxTests(unittest.TestCase):
         passing = ci_lines(job())
         self.assertNotIn("(", passing[0].split(" · CI ")[1].split(" · ")[0])
 
+    def test_status_line_shows_a_moved_base_tip_only(self):
+        def status(base_ref, oid="2" * 40):
+            pr = authored("a/lib", 3, job(), baseRefOid=oid, baseRef=base_ref)
+            out = io.StringIO()
+            with patch.object(cli, "graphql", return_value=page(pr)), \
+                    contextlib.redirect_stdout(out):
+                cli.main(["inbox"])
+            lines = [line.strip() for line in out.getvalue().splitlines() if " · CI " in line]
+            self.assertEqual(len(lines), 1)
+            return lines[0]
+
+        moved = status({"target": {"oid": "3" * 40}})
+        self.assertTrue(moved.endswith(" | base 2222222 · main now 3333333"), moved)
+        self.assertNotIn("base ", status({"target": {"oid": "2" * 40}}))
+        self.assertNotIn("base ", status(None))
+        # Tips sharing the first seven characters are shown wide enough to differ.
+        shared = status({"target": {"oid": "1234567b" + "0" * 32}}, oid="1234567a" + "0" * 32)
+        self.assertIn(" | base 1234567a · main now 1234567b", shared)
+
+    def test_moved_base_hint_keeps_action_group_and_json(self):
+        pr = authored("a/lib", 3, job(), baseRef={"target": {"oid": "3" * 40}})
+        same = authored("a/lib", 3, job(), baseRef={"target": {"oid": pr["baseRefOid"]}})
+        reports = []
+        for item in (pr, same):
+            with patch.object(cli, "graphql", return_value=page(item)):
+                code, report = invoke("inbox")
+            self.assertEqual(code, 0)
+            reports.append(report)
+        moved, still = reports
+        self.assertEqual(moved["groups"].keys(), still["groups"].keys())
+        for key in moved["groups"]:
+            self.assertEqual([i["next_step"] for i in moved["groups"][key]],
+                             [i["next_step"] for i in still["groups"][key]])
+        self.assertEqual(set(moved), set(still))
+
     def test_rejects_duplicates_or_account_changes_during_pagination(self):
         first = page(authored("a/lib"), total=2, cursor="next")
         for second in [page(authored("A/lib"), total=2),
